@@ -1,0 +1,101 @@
+{
+  "note": "SecAI+ content written 2026-12-10: original lesson text from the official CY0-001 objectives (v4.0); chapters follow the 8 course module decks (PowerPoints in the owner's SecAI+ training folder). No provided question set yet.",
+  "exam": "CY0-001",
+  "sources": [
+    "CompTIA SecAI+ CY0-001 Exam Objectives (4.0).pdf",
+    "SecAI+ module decks 01-08 (outline only)"
+  ],
+  "chapters": {
+    "ch1": {
+      "objectives": [
+        "1.1"
+      ],
+      "topics": 6,
+      "practice": 5,
+      "flashcards": 10,
+      "quiz": 5,
+      "labs": 2
+    },
+    "ch2": {
+      "objectives": [
+        "1.2",
+        "1.3"
+      ],
+      "topics": 6,
+      "practice": 5,
+      "flashcards": 11,
+      "quiz": 5,
+      "labs": 2
+    },
+    "ch3": {
+      "objectives": [
+        "2.1",
+        "2.6"
+      ],
+      "topics": 6,
+      "practice": 8,
+      "flashcards": 11,
+      "quiz": 5,
+      "labs": 2
+    },
+    "ch4": {
+      "objectives": [
+        "2.2",
+        "2.3",
+        "2.4"
+      ],
+      "topics": 6,
+      "practice": 9,
+      "flashcards": 10,
+      "quiz": 5,
+      "labs": 2
+    },
+    "ch5": {
+      "objectives": [
+        "2.5"
+      ],
+      "topics": 6,
+      "practice": 7,
+      "flashcards": 8,
+      "quiz": 5,
+      "labs": 2
+    },
+    "ch6": {
+      "objectives": [
+        "3.2"
+      ],
+      "topics": 5,
+      "practice": 7,
+      "flashcards": 8,
+      "quiz": 5,
+      "labs": 2
+    },
+    "ch7": {
+      "objectives": [
+        "3.1",
+        "3.3"
+      ],
+      "topics": 5,
+      "practice": 7,
+      "flashcards": 9,
+      "quiz": 5,
+      "labs": 2
+    },
+    "ch8": {
+      "objectives": [
+        "4.1",
+        "4.2",
+        "4.3"
+      ],
+      "topics": 6,
+      "practice": 12,
+      "flashcards": 10,
+      "quiz": 5,
+      "labs": 2
+    }
+  },
+  "flaggedGaps": [
+    "No provided practice question set: practice bank is 60 original questions",
+    "Performance-based (interactive) items not written yet"
+  ]
+}

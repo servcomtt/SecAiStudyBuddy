@@ -59,48 +59,7 @@ jobs:
         run: npm run check:question-sync
 
       - name: Security audit
-        run: npm audit --audit-level=critical || true
-
-  webapp:
-    name: Optional Next.js webapp (Node 22)
-    runs-on: ubuntu-latest
-
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v6
-
-      - name: Setup Node.js 22
-        uses: actions/setup-node@v6
-        with:
-          node-version: 22
-
-      - name: Cache npm (webapp)
-        uses: actions/cache@v4
-        with:
-          path: ~/.npm
-          key: ${{ runner.os }}-npm-webapp-${{ hashFiles('webapp/package-lock.json') }}
-          restore-keys: |
-            ${{ runner.os }}-npm-webapp-
-
-      - name: Install webapp dependencies
-        run: npm --prefix webapp ci
-
-      - name: Typecheck webapp
-        run: npm run web:typecheck
-
-      - name: Test webapp (Vitest)
-        run: npm run web:test
-
-      - name: Build webapp
-        run: npm run web:build
-
-      - name: Install Playwright (Chromium)
-        run: npm exec --prefix webapp playwright install --with-deps chromium
-
-      - name: Responsive & accessibility E2E (release gate)
-        run: npm run web:test:e2e
-        env:
-          CI: true
+        run: npm audit --audit-level=high
 
   lint:
     name: Lint
@@ -111,14 +70,16 @@ jobs:
 
       - name: Check for secrets in code
         run: |
-          echo "Scanning for potential secrets..."
-          FOUND=$(grep -rn --include='*.js' --include='*.json' --include='*.html' \
-            -E '(password|secret|api_key|token)\s*[:=]\s*["\x27][^"\x27]{8,}' \
-            --exclude-dir=node_modules --exclude-dir=.git . \
-          | grep -vi 'example\|placeholder\|replace\|test\|mock\|dummy\|TODO\|changeme\|hash' || true)
+          echo "Scanning tracked files for potential secrets..."
+          FOUND=$(git ls-files -z -- '*.js' '*.json' '*.html' '*.yml' '*.yaml' '*.md' '.env*' '*/.env*' \
+            | xargs -0 grep -InHiE \
+              "(password|passwd|secret|api[_-]?key|token)[A-Za-z0-9_]*[\"']?[[:space:]]*[:=][[:space:]]*[\"'][^\"']{8,}" \
+            | grep -vE '(^|/)tests/' \
+            | grep -viE 'changeme|your-|example|placeholder|TOKEN_KEY|<[^>]+>|\$\{\{' || true)
           if [ -n "$FOUND" ]; then
-            echo "::warning::Potential secrets found — review these lines:"
+            echo "::error::Potential secrets found - review these lines:"
             echo "$FOUND"
+            exit 1
           else
             echo "No hardcoded secrets found."
           fi
@@ -139,16 +100,21 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v6
 
-      - name: Build LMS image
-        run: docker build -f Dockerfile.lms -t secaiplus-lms:${{ github.sha }} .
+      - name: Setup Node.js
+        uses: actions/setup-node@v6
+        with:
+          node-version: 22
 
-      - name: Build lab-orchestrator image
-        run: docker build -f lab-orchestrator/Dockerfile -t secaiplus-lab-orch:${{ github.sha }} ./lab-orchestrator
+      - name: Verify question bank sync
+        run: npm run check:question-sync
+
+      - name: Build LMS image
+        run: docker build -f Dockerfile.lms -t studybuddy-lms:${{ github.sha }} .
 
       - name: Build question-importer image
-        run: docker build -f question-importer/Dockerfile -t secaiplus-importer:${{ github.sha }} ./question-importer
+        run: docker build -f question-importer/Dockerfile -t studybuddy-importer:${{ github.sha }} ./question-importer
 
       - name: Verify images
         run: |
-          docker images | grep secaiplus
+          docker images | grep studybuddy
           echo "All images built successfully."

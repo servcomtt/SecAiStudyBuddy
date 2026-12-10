@@ -121,7 +121,7 @@ before(async () => {
   moduleId  = mid;
   db2.prepare(
     `INSERT INTO courses (id, slug, exam_code, title, vendor, chapter_count, passing_score, is_active)
-     VALUES (?, 'da0-001', 'CY0-001', 'CompTIA SecAI+', 'CompTIA', 8, 70, 1)`
+     VALUES (?, 'cas-005', 'CAS-005', 'CompTIA SecurityX', 'CompTIA', 8, 70, 1)`
   ).run(cid);
   db2.prepare(
     `INSERT INTO modules (id, course_id, slug, title, sort_order, is_active)
@@ -245,7 +245,7 @@ describe('GET /api/courses', () => {
     assert.equal(r.status, 200);
     assert.ok(Array.isArray(r.body));
     assert.ok(r.body.length >= 1, 'student should see their enrolled course');
-    assert.equal(r.body[0].slug, 'da0-001');
+    assert.equal(r.body[0].slug, 'cas-005');
   });
 });
 
@@ -277,12 +277,12 @@ describe('GET /api/admin/courses/:id/modules', () => {
 
 describe('GET /api/progress/:courseSlug', () => {
   test('returns 401 without auth', async () => {
-    const r = await req('GET', '/api/progress/da0-001');
+    const r = await req('GET', '/api/progress/cas-005');
     assert.equal(r.status, 401);
   });
 
   test('returns progress object for enrolled student', async () => {
-    const r = await req('GET', '/api/progress/da0-001', { token: studentToken });
+    const r = await req('GET', '/api/progress/cas-005', { token: studentToken });
     assert.equal(r.status, 200);
     assert.ok('progress' in r.body || Array.isArray(r.body) || typeof r.body === 'object',
       'should return some progress structure');

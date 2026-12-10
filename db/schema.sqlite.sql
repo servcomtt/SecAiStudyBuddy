@@ -349,3 +349,52 @@ JOIN modules m          ON m.id = l.module_id
 JOIN courses c          ON c.id = m.course_id
 LEFT JOIN lab_attempts la ON la.lab_id = l.id
 GROUP BY l.id, l.activity_id, l.title, l.lab_type, m.slug, c.slug;
+
+
+-- =============================================================
+-- AI CHATBOT (routes/ai.js, docs/FOUNDRY_AI_CHATBOT_PLAN.md)
+-- Token counts only: message text is never stored.
+-- No FK on user_id on purpose: usage rows outlive user deletion for reporting.
+-- =============================================================
+
+CREATE TABLE IF NOT EXISTS ai_chats (
+    id              TEXT    PRIMARY KEY,                 -- UUID (app-generated)
+    user_id         TEXT    NOT NULL,
+    feature         TEXT    NOT NULL CHECK (feature IN ('chat', 'quiz_tutor')),
+    token_budget    INTEGER NOT NULL,                    -- copied from env at creation
+    used_tokens     INTEGER NOT NULL DEFAULT 0,          -- input + output billed tokens
+    turns           INTEGER NOT NULL DEFAULT 0,
+    status          TEXT    NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'closed')),
+    close_reason    TEXT,                                -- budget | single_turn | user
+    created_at      TEXT    NOT NULL,
+    closed_at       TEXT
+);
+
+CREATE INDEX IF NOT EXISTS idx_ai_chats_user    ON ai_chats (user_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_ai_chats_created ON ai_chats (created_at);
+
+CREATE TABLE IF NOT EXISTS ai_usage_events (
+    id                  INTEGER PRIMARY KEY AUTOINCREMENT,
+    chat_id             TEXT    NOT NULL REFERENCES ai_chats(id) ON DELETE CASCADE,
+    user_id             TEXT    NOT NULL,
+    feature             TEXT    NOT NULL,
+    provider            TEXT    NOT NULL,                -- foundry | ollama
+    deployment          TEXT    NOT NULL,
+    turn_index          INTEGER NOT NULL,
+    input_tokens        INTEGER NOT NULL DEFAULT 0,
+    output_tokens       INTEGER NOT NULL DEFAULT 0,
+    reasoning_tokens    INTEGER NOT NULL DEFAULT 0,
+    cached_tokens       INTEGER NOT NULL DEFAULT 0,
+    max_output_tokens   INTEGER NOT NULL DEFAULT 0,      -- cap actually sent
+    status              TEXT    NOT NULL,                -- completed | incomplete | filtered | error | aborted | refused_budget | refused_daily | refused_site_daily
+    incomplete_reason   TEXT,                            -- max_output_tokens | content_filter
+    usage_estimated     INTEGER NOT NULL DEFAULT 0,      -- 1 when the provider sent no usage
+    input_chars         INTEGER NOT NULL DEFAULT 0,
+    latency_ms          INTEGER,
+    ttft_ms             INTEGER,
+    created_at          TEXT    NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_ai_usage_created  ON ai_usage_events (created_at);
+CREATE INDEX IF NOT EXISTS idx_ai_usage_user_day ON ai_usage_events (user_id, created_at);
+CREATE INDEX IF NOT EXISTS idx_ai_usage_chat     ON ai_usage_events (chat_id);

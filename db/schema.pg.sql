@@ -73,8 +73,8 @@ CREATE TRIGGER trg_users_updated_at
 
 CREATE TABLE courses (
     id              UUID        PRIMARY KEY DEFAULT gen_random_uuid(),
-    slug            TEXT        UNIQUE NOT NULL,   -- 'secaiplus', 'secplus', 'awsccp'
-    exam_code       TEXT,                          -- 'CY0-001', 'SY0-701'
+    slug            TEXT        UNIQUE NOT NULL,   -- 'dataplus', 'secplus', 'awsccp'
+    exam_code       TEXT,                          -- 'CAS-005'
     title           TEXT        NOT NULL,
     description     TEXT,
     vendor          TEXT,                          -- 'CompTIA', 'AWS', 'Microsoft'
@@ -352,7 +352,7 @@ CREATE INDEX idx_quiz_attempts_type   ON quiz_attempts (user_id, quiz_type);
 -- 11. COMPLETION_CERTIFICATES
 --     Issued when a user reaches 100 % on all modules of a course.
 --     certificate_number is the human-readable reference printed
---     on the PDF (e.g. SB-DA0001-2026-00042).
+--     on the PDF (e.g. SB-SECURI-2026-00042).
 --     is_valid / revoked_* allow invalidation without deletion.
 -- =============================================================
 
@@ -456,3 +456,52 @@ JOIN lab_attempts la ON la.lab_id = l.id AND la.status = 'submitted'
 GROUP BY l.id, l.activity_id, l.title, l.lab_type
 HAVING COUNT(la.id) >= 10
 ORDER BY pass_rate_pct ASC;
+
+
+-- =============================================================
+-- AI CHATBOT (routes/ai.js, docs/FOUNDRY_AI_CHATBOT_PLAN.md)
+-- Token counts only: message text is never stored.
+-- No FK on user_id on purpose: usage rows outlive user deletion for reporting.
+-- =============================================================
+
+CREATE TABLE ai_chats (
+    id              UUID        PRIMARY KEY,                 -- app-generated
+    user_id         UUID        NOT NULL,
+    feature         TEXT        NOT NULL CHECK (feature IN ('chat', 'quiz_tutor')),
+    token_budget    INTEGER     NOT NULL,
+    used_tokens     INTEGER     NOT NULL DEFAULT 0,          -- input + output billed tokens
+    turns           INTEGER     NOT NULL DEFAULT 0,
+    status          TEXT        NOT NULL DEFAULT 'open' CHECK (status IN ('open', 'closed')),
+    close_reason    TEXT,
+    created_at      TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    closed_at       TIMESTAMPTZ
+);
+
+CREATE INDEX idx_ai_chats_user    ON ai_chats (user_id, created_at);
+CREATE INDEX idx_ai_chats_created ON ai_chats (created_at);
+
+CREATE TABLE ai_usage_events (
+    id                  BIGSERIAL   PRIMARY KEY,
+    chat_id             UUID        NOT NULL REFERENCES ai_chats(id) ON DELETE CASCADE,
+    user_id             UUID        NOT NULL,
+    feature             TEXT        NOT NULL,
+    provider            TEXT        NOT NULL,
+    deployment          TEXT        NOT NULL,
+    turn_index          INTEGER     NOT NULL,
+    input_tokens        INTEGER     NOT NULL DEFAULT 0,
+    output_tokens       INTEGER     NOT NULL DEFAULT 0,
+    reasoning_tokens    INTEGER     NOT NULL DEFAULT 0,
+    cached_tokens       INTEGER     NOT NULL DEFAULT 0,
+    max_output_tokens   INTEGER     NOT NULL DEFAULT 0,
+    status              TEXT        NOT NULL,
+    incomplete_reason   TEXT,
+    usage_estimated     SMALLINT    NOT NULL DEFAULT 0,
+    input_chars         INTEGER     NOT NULL DEFAULT 0,
+    latency_ms          INTEGER,
+    ttft_ms             INTEGER,
+    created_at          TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX idx_ai_usage_created  ON ai_usage_events (created_at);
+CREATE INDEX idx_ai_usage_user_day ON ai_usage_events (user_id, created_at);
+CREATE INDEX idx_ai_usage_chat     ON ai_usage_events (chat_id);

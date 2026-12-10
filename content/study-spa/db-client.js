@@ -17,7 +17,7 @@
  *
  * Configuration (set before this script loads, or rely on defaults):
  *   window.SB_API_URL  = 'http://localhost:3001'  // API server base URL
- *   window.SB_COURSE   = 'secaiplus'               // current course slug
+ *   window.SB_COURSE   = 'course-slug'             // current course slug (index.html sets it from course.config.js)
  */
 
 (function () {
@@ -26,7 +26,7 @@
   // ── Config ────────────────────────────────────────────────────────────────
 
   const API_URL    = window.SB_API_URL   || 'http://localhost:3001';
-  const COURSE     = window.SB_COURSE    || 'secaiplus';
+  const COURSE     = window.SB_COURSE    || 'course';
   const TOKEN_KEY  = 'sb_token';
   const USER_KEY   = 'sb_user';
   const QUEUE_KEY  = 'sb_sync_queue';
@@ -128,8 +128,10 @@
       return data.user;
     },
 
-    async register(email, password, display_name) {
-      const data = await apiFetch('POST', '/api/auth/register', { email, password, display_name });
+    async register(email, password, display_name, invite_code) {
+      const body = { email, password, display_name };
+      if (invite_code) body.invite_code = invite_code;
+      const data = await apiFetch('POST', '/api/auth/register', body);
       if (!data) return null;
       setToken(data.token);
       setUser(data.user);
@@ -149,7 +151,7 @@
         // Pull settings
         const me = await apiFetch('GET', '/api/auth/me');
         if (me?.settings_json && Object.keys(me.settings_json).length) {
-          try { localStorage.setItem('dsb_settings', JSON.stringify(me.settings_json)); } catch {}
+          try { localStorage.setItem('sx_settings', JSON.stringify(me.settings_json)); } catch {}
           if (typeof applySettings === 'function') applySettings(me.settings_json);
         }
 
@@ -339,6 +341,10 @@
         ${!isLogin ? `<label for="sb-auth-name" style="display:block;font-size:12px;font-weight:600;margin-bottom:4px">Display name</label>
         <input id="sb-auth-name" type="text" autocomplete="nickname" placeholder="Optional"
           style="${fieldStyle}">` : ''}
+        ${!isLogin ? `<div id="sb-auth-invite-wrap" hidden>
+        <label for="sb-auth-invite" style="display:block;font-size:12px;font-weight:600;margin-bottom:4px">Invite code</label>
+        <input id="sb-auth-invite" type="text" autocomplete="off" placeholder="From your invitation"
+          style="${fieldStyle}"></div>` : ''}
         <label for="sb-auth-email" style="display:block;font-size:12px;font-weight:600;margin-bottom:4px">Email</label>
         <input id="sb-auth-email" type="email" autocomplete="username" placeholder="you@example.com" required
           style="${fieldStyle}">
@@ -365,6 +371,21 @@
 
       document.getElementById('sb-auth-close').onclick = closeAuthModal;
 
+      // Sign-up policy: show the invite field, or explain that sign-up is closed.
+      if (!isLogin) {
+        apiFetch('GET', '/api/auth/registration').then(info => {
+          const mode = info && info.mode;
+          const wrap = document.getElementById('sb-auth-invite-wrap');
+          if (mode === 'invite' && wrap) wrap.hidden = false;
+          if (mode === 'closed') {
+            const btn = document.getElementById('sb-auth-submit');
+            const errEl = document.getElementById('sb-auth-error');
+            if (btn) btn.disabled = true;
+            if (errEl) errEl.textContent = 'Sign-up is closed. Ask the site administrator for an account.';
+          }
+        }).catch(() => { /* offline or older server: leave the form as is */ });
+      }
+
       panel.addEventListener('keydown', e => {
         if (e.key === 'Escape') { e.preventDefault(); closeAuthModal(); return; }
         if (e.key === 'Enter' && e.target && e.target.id !== 'sb-auth-submit') {
@@ -384,6 +405,7 @@
         const email    = document.getElementById('sb-auth-email')?.value?.trim();
         const password = document.getElementById('sb-auth-pass')?.value;
         const name     = document.getElementById('sb-auth-name')?.value?.trim();
+        const invite   = document.getElementById('sb-auth-invite')?.value?.trim();
         const errEl    = document.getElementById('sb-auth-error');
         const btn      = document.getElementById('sb-auth-submit');
 
@@ -395,7 +417,7 @@
         try {
           const user = isLogin
             ? await SbAuth.login(email, password)
-            : await SbAuth.register(email, password, name || undefined);
+            : await SbAuth.register(email, password, name || undefined, invite || undefined);
           if (user) {
             closeAuthModal();
             if (typeof updateProgressUI === 'function') updateProgressUI();

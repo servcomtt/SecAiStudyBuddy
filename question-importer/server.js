@@ -27,9 +27,19 @@ const { v4: uuidv4 } = require('uuid');
 const { parsePdf }          = require('./parsers/pdf-parser');
 const { parseDocx }         = require('./parsers/docx-parser');
 const { detectQuestions }   = require('./parsers/question-detector');
-
-// Timing-safe comparison for the shared service key.
-const { secretsEqual } = require('../middleware/security');
+// The Docker build context is ./question-importer, so ../middleware is not in
+// the image; requiring it crashed the container at start. Keep a local copy.
+const { timingSafeEqual } = require('crypto');
+function secretsEqual(a, b) {
+  const left = Buffer.from(String(a ?? ''), 'utf8');
+  const right = Buffer.from(String(b ?? ''), 'utf8');
+  if (left.length === 0 || right.length === 0) return false;
+  if (left.length !== right.length) {
+    timingSafeEqual(left, Buffer.alloc(left.length));
+    return false;
+  }
+  return timingSafeEqual(left, right);
+}
 
 // ── Config ────────────────────────────────────────────────────────────────────
 

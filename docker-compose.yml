@@ -3,7 +3,6 @@
 # ---------------------------------------------------------------------------
 # Services
 #   lms              Node/Express API (user accounts, courses, grades, certs)
-#   lab-orchestrator Manages isolated Docker containers for lab exercises
 #   question-importer Document parsing microservice (PDF/DOCX → question items)
 #
 # Usage
@@ -16,6 +15,8 @@
 #   Copy .env.example → .env and set secrets before production use.
 #   All env vars below fall back to safe dev defaults when the .env is absent.
 ##############################################################################
+
+version: '3.9'
 
 # ── Shared network ────────────────────────────────────────────────────────────
 networks:
@@ -36,18 +37,18 @@ services:
     build:
       context: .
       dockerfile: Dockerfile.lms
-      # Dockerfile.lms is multi-stage; `preview` is the self-contained runtime
-      # stage. Use docker-compose.dev.yml (target: dev) for live-reload work.
-      target: preview
-    container_name: secai-lms
+    container_name: ${COURSE_SLUG:-course}-lms
     restart: unless-stopped
     ports:
-      - "${LMS_PORT:-3112}:3001"
+      # Loopback only by default. To expose on the LAN deliberately, change this to
+      # "0.0.0.0:${LMS_PORT:-3111}:3001" (and put TLS/auth in front of it).
+      - "127.0.0.1:${LMS_PORT:-3111}:3001"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"   # reach host Ollama on Linux too
     environment:
       PORT:               3001
       JWT_SECRET:         ${JWT_SECRET:-dev-secret-CHANGE-IN-PRODUCTION}
       CORS_ORIGIN:        ${CORS_ORIGIN:-http://localhost:3000}
-      LAB_ORCHESTRATOR_URL: http://lab-orchestrator:3002
       WEBHOOK_SECRET:     ${WEBHOOK_SECRET:-dev-webhook-secret-CHANGE-ME}
       IMPORTER_URL:       http://question-importer:3003
       LMS_API_KEY:        ${LMS_API_KEY:-dev-lms-api-key-CHANGE-ME}
@@ -57,20 +58,36 @@ services:
       DB_PATH:            /app/db/studybuddy.db
       CERT_PREFIX:        ${CERT_PREFIX:-SB}
       QIMPORT_DIR:        /app/uploads/question-imports
-      # 127.0.0.1 inside a container is the container itself. Ollama runs on the
-      # host, so the proxy must go through host.docker.internal or /sb-ollama 502s.
       OLLAMA_BASE_URL:    ${OLLAMA_BASE_URL:-http://host.docker.internal:11434}
-    extra_hosts:
-      # Required on Linux hosts; built in on Docker Desktop.
-      - "host.docker.internal:host-gateway"
+      # Empty = server.js built-in default model allowlist.
+      OLLAMA_ALLOWED_MODELS: ${OLLAMA_ALLOWED_MODELS:-}
+      # AI chatbot (/api/ai/*, routes/ai.js). See .env.example and docs/FOUNDRY_AI_CHATBOT_PLAN.md.
+      AI_PROVIDER:          ${AI_PROVIDER:-}
+      FOUNDRY_ENDPOINT:     ${FOUNDRY_ENDPOINT:-}
+      FOUNDRY_API_KEY:      ${FOUNDRY_API_KEY:-}
+      FOUNDRY_DEPLOYMENT:   ${FOUNDRY_DEPLOYMENT:-}
+      AI_REASONING_EFFORT:  ${AI_REASONING_EFFORT:-none}
+      AI_VERBOSITY:         ${AI_VERBOSITY:-low}
+      AI_OLLAMA_MODEL:      ${AI_OLLAMA_MODEL:-llama3.2}
+      AI_MAX_OUTPUT_TOKENS: ${AI_MAX_OUTPUT_TOKENS:-500}
+      AI_CHAT_TOKEN_BUDGET: ${AI_CHAT_TOKEN_BUDGET:-10000}
+      AI_TUTOR_TOKEN_BUDGET: ${AI_TUTOR_TOKEN_BUDGET:-4000}
+      AI_USER_DAILY_TOKENS: ${AI_USER_DAILY_TOKENS:-60000}
+      AI_SITE_DAILY_TOKENS: ${AI_SITE_DAILY_TOKENS:-500000}
+      # Sign-up: open | invite | closed (see .env.example).
+      REGISTRATION_MODE:    ${REGISTRATION_MODE:-open}
+      INVITE_CODES:         ${INVITE_CODES:-}
+      SB_OLLAMA_PROXY:      ${SB_OLLAMA_PROXY:-}
+      AI_HISTORY_TURNS:     ${AI_HISTORY_TURNS:-6}
+      AI_MAX_INPUT_CHARS:   ${AI_MAX_INPUT_CHARS:-2000}
+      AI_PRICE_IN_PER_1M:   ${AI_PRICE_IN_PER_1M:-}
+      AI_PRICE_OUT_PER_1M:  ${AI_PRICE_OUT_PER_1M:-}
     volumes:
       - lms-db:/app/db                        # persist SQLite across restarts
       - qimport-results:/app/uploads/question-imports  # extracted images accessible by LMS
     networks:
       - studybuddy
     depends_on:
-      lab-orchestrator:
-        condition: service_healthy
       question-importer:
         condition: service_healthy
     healthcheck:
@@ -82,46 +99,6 @@ services:
       start_period: 20s
 
 
-  # ── Lab Orchestrator ─────────────────────────────────────────────────────────
-  lab-orchestrator:
-    build:
-      context: ./lab-orchestrator
-      dockerfile: Dockerfile
-    container_name: secai-lab-orchestrator
-    restart: unless-stopped
-    ports:
-      # Internal service: reachable from the LMS over the compose network.
-      # Bound to the loopback interface so it is not published to the LAN.
-      - "127.0.0.1:${ORCH_PORT:-3214}:3002"
-    environment:
-      PORT:            3002
-      LMS_URL:         http://lms:3001
-      WEBHOOK_SECRET:  ${WEBHOOK_SECRET:-dev-webhook-secret-CHANGE-ME}
-      CORS_ORIGIN:     ${CORS_ORIGIN:-http://localhost:3000}
-      SESSION_TTL_MS:  ${SESSION_TTL_MS:-900000}        # 15 min default
-      LAB_MEMORY_BYTES: ${LAB_MEMORY_BYTES:-268435456}  # 256 MB default
-      LAB_CPU_QUOTA:   ${LAB_CPU_QUOTA:-50000}          # 50 % of one core
-      LAB_IMAGE_PYTHON: studybuddy-python-lab:latest
-    volumes:
-      # Docker socket — required for the orchestrator to manage lab containers
-      - /var/run/docker.sock:/var/run/docker.sock
-    # The orchestrator needs the Docker socket's group. 999 is the usual GID on
-    # Linux hosts — check with `stat -c '%g' /var/run/docker.sock` and adjust.
-    # On Docker Desktop (Windows/macOS) the socket is proxied and this GID does
-    # not apply; if the orchestrator reports EACCES, that is the cause.
-    group_add:
-      - "${DOCKER_GID:-999}"
-    networks:
-      - studybuddy
-    healthcheck:
-      test: ["CMD", "node", "-e",
-             "require('http').get('http://localhost:3002/health',r=>r.statusCode===200?process.exit(0):process.exit(1)).on('error',()=>process.exit(1))"]
-      interval: 10s
-      timeout: 5s
-      retries: 3
-      start_period: 15s
-
-
   # ── Question Importer ─────────────────────────────────────────────────────────
   # Stateless microservice: receives uploaded documents, runs the parse pipeline,
   # and POSTs extracted question items back to the LMS via /api/admin/question-imports/:id/results
@@ -129,22 +106,22 @@ services:
     build:
       context: ./question-importer
       dockerfile: Dockerfile
-    container_name: secai-question-importer
+    container_name: ${COURSE_SLUG:-course}-question-importer
     restart: unless-stopped
     ports:
       # Internal service: reachable from the LMS over the compose network.
       # Bound to the loopback interface so it is not published to the LAN.
-      - "127.0.0.1:${IMPORTER_PORT:-3215}:3003"
+      - "127.0.0.1:${IMPORTER_PORT:-3213}:3003"
     environment:
       IMPORTER_PORT:  3003
       LMS_URL:        http://lms:3001
       LMS_API_KEY:    ${LMS_API_KEY:-dev-lms-api-key-CHANGE-ME}
       UPLOAD_DIR:     /tmp/qimport-uploads
-      RESULTS_DIR:    /tmp/qimport-results
+      RESULTS_DIR:    /app/results
       MAX_FILE_MB:    ${MAX_FILE_MB:-50}
     volumes:
       - qimport-uploads:/tmp/qimport-uploads
-      - qimport-results:/tmp/qimport-results
+      - qimport-results:/app/results
     networks:
       - studybuddy
     healthcheck:

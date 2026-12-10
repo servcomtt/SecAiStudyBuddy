@@ -102,6 +102,27 @@ describe('server startup guards', () => {
       assert.doesNotMatch(out, /BOOTED/);
     });
   }
+  // .env.example is in the repository, so its placeholder values are public and a
+  // JWT signed with one is forgeable. Production must refuse them, and short values.
+  for (const [name, value] of [
+    ['JWT_SECRET', 'replace-with-a-long-random-string'],
+    ['WEBHOOK_SECRET', 'replace-with-another-long-random-string'],
+    ['JWT_SECRET', 'short'],
+    ['LMS_API_KEY', 'dev-lms-api-key-CHANGE-ME'],
+  ]) {
+    test(`refuses to start in production when ${name} is ${JSON.stringify(value)}`, () => {
+      const { status, out } = boot({
+        NODE_ENV: 'production',
+        JWT_SECRET: 'a-real-secret-for-this-test',
+        WEBHOOK_SECRET: 'a-real-webhook-secret-for-this-test',
+        [name]: value,
+      });
+      assert.notEqual(status, 0, `production booted with ${name}=${value}:\n${out}`);
+      assert.match(out, new RegExp(`\\[FATAL\\][\\s\\S]*${name}`));
+      assert.doesNotMatch(out, /BOOTED/);
+    });
+  }
+
   test('starts in production once real secrets are supplied', () => {
     const { status, out } = boot({
       NODE_ENV: 'production',
@@ -110,5 +131,55 @@ describe('server startup guards', () => {
     });
     assert.equal(status, 0, `guard blocked a correctly configured production start:\n${out}`);
     assert.match(out, /BOOTED/);
+  });
+
+  // Seeds ship two accounts with the published bcrypt hash of "password" (the guard also rejects "changeme123").
+  // Production must refuse to start if either is present in the database.
+  test('refuses to start in production when demo seed accounts exist', () => {
+    const dbFile = path.join(TMP_DIR, 'demo.db');
+    const prodEnv = {
+      NODE_ENV: 'production',
+      DB_PATH: dbFile,
+      JWT_SECRET: 'a-real-secret-for-this-test',
+      WEBHOOK_SECRET: 'a-real-webhook-secret-for-this-test',
+    };
+    // First boot (development) creates the schema in the fresh DB.
+    assert.equal(boot({ ...prodEnv, NODE_ENV: 'development' }).status, 0);
+    const hash = '$2b$10$92IXUNpkjO0rOQ5byMi.Ye4oKoEa3Ro9llC/.og/at2.uheWG/igi';
+    const ins = spawnSync(process.execPath, ['-e', `
+      const D = require('better-sqlite3'); const d = new D(${JSON.stringify(dbFile)});
+      d.prepare("INSERT INTO users (id,email,display_name,password_hash,role,is_active,settings_json) VALUES (?,?,?,?,?,1,'{}')")
+        .run('u-demo-test','student@studybuddy.local','Demo',${JSON.stringify(hash)},'student');
+      d.close();`], { encoding: 'utf8' });
+    assert.equal(ins.status, 0, ins.stderr);
+    const { status, out } = boot(prodEnv);
+    assert.notEqual(status, 0, `production booted with demo accounts:\n${out}`);
+    assert.match(out, /\[FATAL\][\s\S]*Demo seed accounts/);
+    assert.doesNotMatch(out, /BOOTED/);
+    // Same database is fine outside production.
+    assert.equal(boot({ ...prodEnv, NODE_ENV: 'development' }).status, 0);
+  });
+
+  // NULL password_hash = SSO-only account. Must neither crash nor be flagged.
+  test('production does not crash on a demo-email row with NULL password_hash', () => {
+    const dbFile = path.join(TMP_DIR, 'nullhash.db');
+    const prodEnv = {
+      NODE_ENV: 'production',
+      DB_PATH: dbFile,
+      JWT_SECRET: 'a-real-secret-for-this-test',
+      WEBHOOK_SECRET: 'a-real-webhook-secret-for-this-test',
+    };
+    assert.equal(boot({ ...prodEnv, NODE_ENV: 'development' }).status, 0);
+    const ins = spawnSync(process.execPath, ['-e', `
+      const D = require('better-sqlite3'); const d = new D(${JSON.stringify(dbFile)});
+      d.prepare("INSERT INTO users (id,email,display_name,password_hash,role,is_active,settings_json) VALUES (?,?,?,NULL,?,1,'{}')")
+        .run('u-sso-test','student@studybuddy.local','SSO','student');
+      d.close();`], { encoding: 'utf8' });
+    if (ins.status !== 0 && /NOT NULL/i.test(ins.stderr)) return; // schema forbids NULL hashes: nothing to guard
+    assert.equal(ins.status, 0, ins.stderr);
+    const { status, out } = boot(prodEnv);
+    assert.equal(status, 0, `NULL-hash row crashed or blocked production start:\n${out}`);
+    assert.match(out, /BOOTED/);
+    assert.doesNotMatch(out, /TypeError/);
   });
 });

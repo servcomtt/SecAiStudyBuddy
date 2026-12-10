@@ -1,4 +1,4 @@
-# Ollama over HTTPS for GitHub Pages / Vercel
+# Ollama over HTTPS for GitHub Pages
 
 ## Local LMS (`npm run dev`, http://localhost:3001)
 
@@ -81,7 +81,7 @@ Ollama must allow your **study site’s origin** (e.g. `https://you.github.io`).
 
 ```bash
 # Example: GitHub Pages + tunnel origin — list every origin that should call Ollama from the browser
-export OLLAMA_ORIGINS="https://you.github.io,https://your-project.vercel.app,https://xxxx.trycloudflare.com"
+export OLLAMA_ORIGINS="https://you.github.io,https://xxxx.trycloudflare.com"
 ```
 
 Restart Ollama after changing this. If the browser console shows CORS errors, add the exact page origin (scheme + host + port).
@@ -96,6 +96,15 @@ A public **https://** endpoint to Ollama is effectively **remote access to your 
 
 Do **not** commit real tunnel URLs or tokens in a public repository.
 
-## 5. Vercel static build (`vercel.json`)
+## 5. GitHub Pages and the CSP
 
-The deployed CSP allows `connect-src` to **https:** origins so fetches to your tunnel hostname are not blocked by policy. GitHub Pages does not use `vercel.json`; it typically has no extra CSP unless you add one.
+GitHub Pages cannot set HTTP response headers, so the Content-Security-Policy comes from a `<meta http-equiv="Content-Security-Policy">` tag in `content/study-spa/index.html`. Its `connect-src` is `'self'` only, so a browser on the Pages site **blocks** `fetch` calls to your tunnel hostname and setting `window.SB_OLLAMA_URL` alone will not work. Using an HTTPS tunnel from Pages needs a deliberate change:
+
+1. Edit the CSP meta tag in `content/study-spa/index.html` and add your exact tunnel origin, for example `connect-src 'self' https://your-subdomain.example.com`.
+2. Push to `main` so the Pages workflow redeploys. Do not use a bare `https:` wildcard.
+
+Tradeoff: every origin you add to `connect-src` is a place the page (and any injected script) can send data to. Keep it to one exact, short-lived hostname and revert the change when you stop using the tunnel. Tunnel URLs change often, so committing one is a poor fit for a public repo. Also note that a meta CSP cannot enforce `frame-ancestors`.
+
+Recommended: use the Express server path (same-origin `/sb-ollama` proxy, which needs login) and leave the CSP at `'self'`. That path needs no CSP change.
+
+Local-only config: `content/study-spa/sb-ollama-config.js` is gitignored and excluded from Docker builds (`.dockerignore`); only `sb-ollama-config.SAMPLE.js` is meant to be shared.

@@ -1,51 +1,16 @@
-# ──────────────────────────────────────────────────────────────────────────────
-# Docker build context exclusions
-# Without this file the context is ~640 MB (node_modules + .next + .git) and
-# host-built native modules (better-sqlite3) leak into the image with the wrong
-# Node ABI. Keep this list in sync with .gitignore.
-# ──────────────────────────────────────────────────────────────────────────────
-
-# Dependencies — always installed inside the image, never copied from the host
-node_modules/
-**/node_modules/
-
-# Build output
-webapp/.next/
-webapp/out/
-.vercel/
-
-# VCS & CI
-.git/
-.github/
-.gitignore
-.gitattributes
-
-# Local database files — the container bootstraps its own schema on first boot
+# Private / non-public content must never enter the image build context.
+content/private
+**/content/private
+# Local-only Ollama tunnel config (may hold a personal URL); SAMPLE stays allowed.
+content/study-spa/sb-ollama-config.js
+**/sb-ollama-config.js
+materials
+presentations
 db/*.db
-db/*.db-shm
-db/*.db-wal
-
-# Secrets & local env
+db/*.db*
+db/*.sqlite*
 .env
-.env.local
-.env.*.local
-
-# Docker / editor / OS cruft
-Dockerfile*
-docker-compose*.yml
-.dockerignore
-.vscode/
-.idea/
-*.code-workspace
-.DS_Store
-Thumbs.db
-*.log
-npm-debug.log*
-
-# Docs and static host artifacts not needed at runtime
-docs/
-README.md
-404.html
-CNAME
-vercel.json
-.vercelignore
+.env*
+.git
+node_modules
+**/node_modules

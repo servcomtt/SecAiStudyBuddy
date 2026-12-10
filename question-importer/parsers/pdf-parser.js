@@ -46,7 +46,9 @@ async function parsePdf(filePath, outputDir) {
 
   // ── Lazy-load dependencies ──────────────────────────────────────────────────
   try {
-    pdfjs = require('pdfjs-dist/legacy/build/pdf.js');
+    // pdfjs-dist 4+ ships ES modules only; the old pdf.js path no longer exists,
+    // so every PDF import failed here with "not installed".
+    pdfjs = await import('pdfjs-dist/legacy/build/pdf.mjs');
   } catch (e) {
     throw new Error('pdfjs-dist is not installed. Run: npm install pdfjs-dist');
   }
@@ -67,6 +69,10 @@ async function parsePdf(filePath, outputDir) {
     data,
     useSystemFonts: true,
     disableFontFace: true,
+    // Untrusted input: never compile PDF-supplied code (font/function eval paths)
+    // and never run embedded document JavaScript.
+    isEvalSupported: false,
+    enableScripting: false,
   });
   const pdf = await loadingTask.promise;
   const pageCount = pdf.numPages;

@@ -41,10 +41,12 @@ const {
   isProduction,
   warnOnInsecureConfig,
   secretsEqual,
+  isWeakSecret,
 } = require('./middleware/security');
 
 // ── Database abstraction ──────────────────────────────────────────────────────
 
+let sqliteSyncAll = () => [];
 let db;
 const IS_PG = !!process.env.DATABASE_URL;
 
@@ -80,6 +82,7 @@ if (IS_PG) {
     get: (sql, params = []) => Promise.resolve(sqlite.prepare(sql).get(...params)),
     exec: (sql) => { sqlite.exec(sql); return Promise.resolve(); }
   };
+  sqliteSyncAll = (sql, params = []) => sqlite.prepare(sql).all(...params);
 
   // Bootstrap schema if db is empty
   const schemaPath = path.join(__dirname, 'db', 'schema.sqlite.sql');
@@ -107,7 +110,6 @@ const LMS_API_KEY     = process.env.LMS_API_KEY     || '';
 const QIMPORT_DIR     = process.env.QIMPORT_DIR     || path.join(__dirname, 'uploads', 'question-imports');
 const CONTENT_DIR = path.join(__dirname, 'content');
 const STUDY_SPA_DIR = path.join(CONTENT_DIR, 'study-spa');
-const NOTEBOOKS_DIR = path.join(CONTENT_DIR, 'notebooks');
 /** Ollama HTTP API (server-side only). Browser uses same-origin /sb-ollama/* when study-spa is served from this LMS. */
 const OLLAMA_INTERNAL_BASE = (process.env.OLLAMA_BASE_URL || 'http://127.0.0.1:11434').replace(/\/$/, '');
 
@@ -116,15 +118,8 @@ function ollamaProxyFailure(err) {
   const cause = err && err.cause;
   const code = cause && cause.code;
   const detail = [err && err.message, cause && cause.message].filter(Boolean).join(' — ');
-  let hint =
-    `The LMS could not open a TCP connection to ${OLLAMA_INTERNAL_BASE}. Start Ollama locally (it should listen on port 11434), or set OLLAMA_BASE_URL in .env to the correct base URL.`;
-  if (code === 'ECONNREFUSED') {
-    hint += ` (${code}: nothing listening — is \`ollama serve\` running, or are you in Docker? Try OLLAMA_BASE_URL=http://host.docker.internal:11434 on Windows/Mac.)`;
-  } else if (code === 'ENOTFOUND') {
-    hint += ` (${code}: check the hostname in OLLAMA_BASE_URL.)`;
-  } else if (code === 'ETIMEDOUT' || code === 'UND_ERR_CONNECT_TIMEOUT') {
-    hint += ` (${code}: firewall or Ollama not reachable on that host.)`;
-  }
+  // Generic on purpose: never leak the internal Ollama URL or error codes to clients (details go to securityLog).
+  const hint = 'The AI service is unavailable. Check that Ollama is running and OLLAMA_BASE_URL is correct on the server.';
   return { detail: detail || String(err), code: code || null, hint };
 }
 
@@ -161,6 +156,77 @@ if (JWT_SECRET === 'dev-secret-CHANGE-IN-PRODUCTION') {
 if (WEBHOOK_SECRET === 'dev-webhook-secret-CHANGE-ME') {
   if (isProduction()) { console.error('[FATAL] WEBHOOK_SECRET must be set in production.'); process.exit(1); }
   console.warn('[WARN] Using default WEBHOOK_SECRET. Set WEBHOOK_SECRET env var before production use.');
+}
+// Production also refuses the .env.example placeholders and short values: those
+// strings are published in the repository, so a JWT signed with one is forgeable.
+// LMS_API_KEY may stay empty (importer integration off) but not weak.
+if (isProduction()) {
+  const weak = [
+    ['JWT_SECRET', JWT_SECRET],
+    ['WEBHOOK_SECRET', WEBHOOK_SECRET],
+    ...(LMS_API_KEY ? [['LMS_API_KEY', LMS_API_KEY]] : []),
+  ].filter(([, v]) => isWeakSecret(v)).map(([n]) => n);
+  if (weak.length) {
+    console.error(`[FATAL] ${weak.join(', ')} is a placeholder or shorter than 16 characters. Set a long random value (e.g. openssl rand -hex 32).`);
+    process.exit(1);
+  }
+}
+
+// ── Sign-up policy ───────────────────────────────────────────────────────────
+// REGISTRATION_MODE: open (default, preview) | invite (needs a code from
+// INVITE_CODES) | closed (only admins create accounts, POST /api/admin/users).
+// An unknown value fails closed. Invite mode with no codes also acts as closed.
+const REGISTRATION_MODES = ['open', 'invite', 'closed'];
+const REGISTRATION_MODE_RAW = String(process.env.REGISTRATION_MODE || 'open').trim().toLowerCase();
+const REGISTRATION_MODE = REGISTRATION_MODES.includes(REGISTRATION_MODE_RAW) ? REGISTRATION_MODE_RAW : 'closed';
+if (REGISTRATION_MODE !== REGISTRATION_MODE_RAW) {
+  console.warn(`[WARN] REGISTRATION_MODE "${REGISTRATION_MODE_RAW}" is not one of ${REGISTRATION_MODES.join(', ')}; sign-up is closed.`);
+}
+const INVITE_CODES = String(process.env.INVITE_CODES || '')
+  .split(',').map(c => c.trim()).filter(Boolean);
+if (REGISTRATION_MODE === 'invite' && !INVITE_CODES.length) {
+  console.warn('[WARN] REGISTRATION_MODE=invite but INVITE_CODES is empty; nobody can sign up.');
+}
+function effectiveRegistrationMode() {
+  return REGISTRATION_MODE === 'invite' && !INVITE_CODES.length ? 'closed' : REGISTRATION_MODE;
+}
+/** Index of the matching invite code, or -1. Compares every code in constant time. */
+function inviteCodeIndex(code) {
+  let found = -1;
+  INVITE_CODES.forEach((c, i) => { if (secretsEqual(code, c) && found < 0) found = i; });
+  return found;
+}
+
+// ── Refuse demo seed accounts in production ──────────────────────────────────
+// db/seeds.sql ships two accounts whose bcrypt hash is the well-known hash of
+// the password "password" (NOT "changeme123", which older comments claimed).
+// We reject rows matching the exact hash, or verifying against either password.
+// A row with a NULL / non-string password_hash is an SSO-only account: it cannot
+// be logged into with a password, so it is NOT flagged (and must not crash).
+const DEMO_SEED_EMAILS = ['admin@studybuddy.local', 'student@studybuddy.local'];
+const DEMO_SEED_HASH = '$2b$10$92IXUNpkjO0rOQ5byMi.Ye4oKoEa3Ro9llC/.og/at2.uheWG/igi';
+const DEMO_SEED_PASSWORDS = ['changeme123', 'password'];
+function demoAccountsFound(rows) {
+  return rows.filter(r => typeof r.password_hash === 'string'
+    && (r.password_hash === DEMO_SEED_HASH
+      || DEMO_SEED_PASSWORDS.some(pw => bcrypt.compareSync(pw, r.password_hash)))).map(r => r.email);
+}
+function failOnDemoAccounts(found) {
+  if (!found.length) return;
+  console.error(`[FATAL] Demo seed accounts with the default password exist in production: ${found.join(', ')}. Delete them or change their passwords.`);
+  process.exit(1);
+}
+if (isProduction()) {
+  const q = `SELECT email, password_hash FROM users WHERE email IN (${DEMO_SEED_EMAILS.map(() => '?').join(',')}) OR password_hash = ?`;
+  const params = [...DEMO_SEED_EMAILS, DEMO_SEED_HASH];
+  if (IS_PG) {
+    db.all(q, params).then(rows => failOnDemoAccounts(demoAccountsFound(rows)))
+      .catch(err => console.warn('[WARN] Demo-account check skipped:', err.message));
+  } else {
+    let rows = [];
+    try { rows = sqliteSyncAll(q, params); } catch (err) { if (!/no such table/.test(err.message)) throw err; }
+    failOnDemoAccounts(demoAccountsFound(rows));
+  }
 }
 
 // ── Express app ───────────────────────────────────────────────────────────────
@@ -220,6 +286,74 @@ app.use(express.json({ limit: '1mb' }));
 app.use(inputSanitizer());
 
 // ── Ollama proxy (same-origin for study-spa — avoids browser CORS: localhost:PORT → 127.0.0.1:11434)
+//
+// Access-control decision: the proxy is ALWAYS behind authRequired (Bearer JWT)
+// plus its own rate limiter, in every environment. A loopback-only dev bypass
+// was rejected: it is trivially defeated behind a reverse proxy / tunnel (the
+// peer is 127.0.0.1) and would make dev and prod behave differently. Local dev
+// still works: log in to the app and the SPA sends its token.
+// Only /api/tags (GET) and /api/chat (POST) are forwarded. The chat body is
+// rebuilt from a whitelist (model, messages, stream); anything else -> 400.
+// `model` must be in OLLAMA_ALLOWED_MODELS (comma-separated; an entry without a
+// tag such as "llama3.2" also matches "llama3.2:3b").
+const OLLAMA_ALLOWED_MODELS = (process.env.OLLAMA_ALLOWED_MODELS ||
+  'llama3.2,llama3.1,llama3,mistral,qwen2.5,phi3,gemma2,gemma3')
+  .split(',').map(m => m.trim().toLowerCase()).filter(Boolean);
+const OLLAMA_MAX_BODY_BYTES = 256 * 1024;
+const OLLAMA_MAX_MESSAGES = 100;
+// Time to response headers, and max silence between streamed chunks. Env-overridable (tests use small values).
+const envMs = (v, d) => { const n = parseInt(v, 10); return Number.isFinite(n) && n > 0 ? n : d; };
+const OLLAMA_HEADER_TIMEOUT_MS = envMs(process.env.OLLAMA_HEADER_TIMEOUT_MS, 120_000);
+const OLLAMA_IDLE_TIMEOUT_MS = envMs(process.env.OLLAMA_IDLE_TIMEOUT_MS, 120_000);
+const OLLAMA_MODEL_FORMAT = /^[a-z0-9][a-z0-9._-]{0,63}(:[a-z0-9][a-z0-9._-]{0,63})?$/;
+const OLLAMA_CHAT_FIELDS = new Set(['model', 'messages', 'stream']);
+
+function ollamaModelAllowed(model) {
+  if (typeof model !== 'string' || !model || model.length > 100) return false;
+  // Strict format first (lowercase only, no path separators/whitespace/traversal).
+  if (!OLLAMA_MODEL_FORMAT.test(model)) return false;
+  const m = model;
+  // Intended: an untagged allowlist entry (e.g. "llama3.2") also matches any
+  // validly formatted tag ("llama3.2:70b"); tagged entries must match exactly.
+  const base = m.split(':')[0];
+  return OLLAMA_ALLOWED_MODELS.some(a => a === m || (!a.includes(':') && a === base));
+}
+
+/** Returns { error } or { body } (a freshly built, whitelisted object). */
+function validateOllamaChatBody(raw) {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return { error: 'JSON object body required.' };
+  for (const k of Object.keys(raw)) {
+    if (!OLLAMA_CHAT_FIELDS.has(k)) return { error: `Field not allowed: ${k.slice(0, 40)}` };
+  }
+  if (!ollamaModelAllowed(raw.model)) return { error: 'Model not allowed.' };
+  const { messages } = raw;
+  if (!Array.isArray(messages) || messages.length === 0 || messages.length > OLLAMA_MAX_MESSAGES) {
+    return { error: 'messages must be a non-empty array (max 100).' };
+  }
+  const cleanMessages = [];
+  for (const msg of messages) {
+    if (!msg || typeof msg !== 'object' || Array.isArray(msg)
+        || !['system', 'user', 'assistant'].includes(msg.role)
+        || typeof msg.content !== 'string') {
+      return { error: 'Each message needs a valid role and string content.' };
+    }
+    cleanMessages.push({ role: msg.role, content: msg.content });
+  }
+  if (raw.stream !== undefined && typeof raw.stream !== 'boolean') return { error: 'stream must be boolean.' };
+  const body = { model: raw.model, messages: cleanMessages };
+  if (raw.stream !== undefined) body.stream = raw.stream;
+  return { body };
+}
+
+const ollamaLimiter = new RateLimiter({ windowMs: 60000, maxRequests: 20, message: 'Too many AI requests. Please slow down.' });
+// The SPA only uses this proxy when served from localhost. In production it is
+// off unless SB_OLLAMA_PROXY=enabled: any self-registered account could otherwise
+// send its own system prompt to the model with no token budget (routes/ai.js
+// is the budgeted path for deployed use).
+const SB_OLLAMA_PROXY_ON = !isProduction() || /^(1|true|enabled|on)$/i.test(String(process.env.SB_OLLAMA_PROXY || '').trim());
+app.use('/sb-ollama', (req, res, next) => (SB_OLLAMA_PROXY_ON ? next() : res.status(404).json({ error: 'Not found.' })));
+app.use('/sb-ollama', ollamaLimiter.middleware(), authRequired);
+
 app.get('/sb-ollama/api/tags', async (_req, res) => {
   try {
     const response = await fetch(`${OLLAMA_INTERNAL_BASE}/api/tags`, {
@@ -245,18 +379,44 @@ app.get('/sb-ollama/api/tags', async (_req, res) => {
 });
 
 app.post('/sb-ollama/api/chat', async (req, res) => {
+  const declared = parseInt(req.headers['content-length'] || '0', 10);
+  if (declared > OLLAMA_MAX_BODY_BYTES) return res.status(413).json({ error: 'Request body too large.' });
+  const checked = validateOllamaChatBody(req.body);
+  if (checked.error) return res.status(400).json({ error: checked.error });
+  const payload = JSON.stringify(checked.body);
+  if (Buffer.byteLength(payload) > OLLAMA_MAX_BODY_BYTES) return res.status(413).json({ error: 'Request body too large.' });
+  const ac = new AbortController();
+  let idleTimer = null;
+  let finished = false;
+  const clearIdle = () => { if (idleTimer) { clearTimeout(idleTimer); idleTimer = null; } };
+  const armIdle = () => { clearIdle(); idleTimer = setTimeout(() => ac.abort(), OLLAMA_IDLE_TIMEOUT_MS); };
+  // Client went away before we finished: stop the upstream generation too.
+  res.on('close', () => { clearIdle(); if (!finished) ac.abort(); });
+  const headerTimer = setTimeout(() => ac.abort(), OLLAMA_HEADER_TIMEOUT_MS);
   try {
-    const response = await fetch(`${OLLAMA_INTERNAL_BASE}/api/chat`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(req.body),
-    });
+    let response;
+    try {
+      response = await fetch(`${OLLAMA_INTERNAL_BASE}/api/chat`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: payload,
+        signal: ac.signal,
+      });
+    } finally {
+      clearTimeout(headerTimer);
+    }
     res.status(response.status);
     const ct = response.headers.get('content-type');
     if (ct) res.setHeader('Content-Type', ct);
     if (response.body) {
-      Readable.fromWeb(response.body).pipe(res);
+      const src = Readable.fromWeb(response.body);
+      armIdle();
+      src.on('data', armIdle);
+      src.on('error', () => { clearIdle(); res.destroy(); });
+      src.on('end', () => { finished = true; clearIdle(); });
+      src.pipe(res);
     } else {
+      finished = true;
       res.end();
     }
   } catch (err) {
@@ -278,11 +438,17 @@ app.post('/sb-ollama/api/chat', async (req, res) => {
   }
 });
 
-// Serve static files for the study SPA and notebook downloads
-app.use('/notebooks', express.static(NOTEBOOKS_DIR, {
-  dotfiles: 'deny',
-  index: false,
-}));
+// Anything else under /sb-ollama is not proxied.
+app.use('/sb-ollama', (_req, res) => res.status(404).json({ error: 'Not found.' }));
+
+// ── AI chatbot: /api/ai/* (Microsoft Foundry, or Ollama for local dev) ─────────
+// Server-owned prompts, 500-token reply cap, per-chat token budget, per-user daily
+// cap and token-count telemetry. See routes/ai.js and docs/FOUNDRY_AI_CHATBOT_PLAN.md.
+require('./routes/ai').register(app, {
+  db, authRequired, adminRequired, asyncHandler, securityLog, RateLimiter, hmacKey: JWT_SECRET,
+});
+
+// Serve static files for the study SPA
 app.use(express.static(STUDY_SPA_DIR, {
   dotfiles: 'deny',         // Block .env, .git, etc.
   index: 'index.html',
@@ -317,7 +483,7 @@ function jsonCol(val) {
   return IS_PG ? val : JSON.stringify(val);
 }
 
-// Certificate number: SB-DA0001-2026-00042
+// Certificate number: SB-SECURI-2026-00042
 let _certSeq = 0;
 async function nextCertNumber(courseSlug) {
   const year = new Date().getFullYear();
@@ -325,9 +491,26 @@ async function nextCertNumber(courseSlug) {
     'SELECT COUNT(*) AS n FROM completion_certificates WHERE course_id IN (SELECT id FROM courses WHERE slug = ?)',
     [courseSlug]
   );
-  _certSeq = (count ? Number(count.n || count.count) : 0) + 1;
+  _certSeq = (count ? Number(count.n ?? count.count ?? 0) : 0) + 1;
   const slug = courseSlug.replace(/[^a-z0-9]/gi, '').toUpperCase().slice(0, 6);
   return `${CERT_PREFIX}-${slug}-${year}-${String(_certSeq).padStart(5, '0')}`;
+}
+
+// Active, unexpired enrollment for a course, by slug. Admins and instructors
+// are not limited. Returns the course row ({ id }) or null.
+async function enrolledCourse(user, courseSlug) {
+  if (user.role === 'admin' || user.role === 'instructor') {
+    return db.get('SELECT id FROM courses WHERE slug = ?', [courseSlug]);
+  }
+  const row = await db.get(
+    `SELECT c.id, e.expires_at FROM courses c
+     JOIN course_enrollments e ON e.course_id = c.id AND e.user_id = ? AND e.is_active = 1
+     WHERE c.slug = ?`,
+    [user.sub, courseSlug]
+  );
+  if (!row) return null;
+  if (row.expires_at && new Date(row.expires_at) < new Date()) return null;
+  return { id: row.id };
 }
 
 // ── Auth middleware ───────────────────────────────────────────────────────────
@@ -372,9 +555,29 @@ function asyncHandler(fn) {
 // AUTH ROUTES
 // =============================================================================
 
+/** GET /api/auth/registration — which sign-up policy is in force (for the sign-up form). */
+app.get('/api/auth/registration', (_req, res) => {
+  res.json({ mode: effectiveRegistrationMode() });
+});
+
 /** POST /api/auth/register */
 app.post('/api/auth/register', asyncHandler(async (req, res) => {
-  const { email, password, display_name } = req.body;
+  const { email, password, display_name, invite_code } = req.body;
+
+  const mode = effectiveRegistrationMode();
+  if (mode === 'closed') {
+    securityLog('REGISTER_CLOSED', { ip: req.ip });
+    return res.status(403).json({ error: 'Sign-up is closed. Ask the site administrator for an account.' });
+  }
+  let inviteIndex = -1;
+  if (mode === 'invite') {
+    inviteIndex = typeof invite_code === 'string' ? inviteCodeIndex(invite_code.trim()) : -1;
+    if (inviteIndex < 0) {
+      securityLog('REGISTER_BAD_INVITE', { ip: req.ip });
+      return res.status(403).json({ error: 'A valid invite code is required to sign up.' });
+    }
+  }
+
   if (!email || !password) return res.status(400).json({ error: 'email and password required.' });
 
   // OWASP A03: Validate email format
@@ -406,7 +609,9 @@ app.post('/api/auth/register', asyncHandler(async (req, res) => {
     [id, email.toLowerCase(), safeName, hash, 'student']
   );
   const user  = await db.get('SELECT id, email, display_name, role FROM users WHERE id = ?', [id]);
-  securityLog('USER_REGISTERED', { userId: id, email: email.toLowerCase(), ip: req.ip });
+  // Log which invite (by position in INVITE_CODES), never the code itself.
+  securityLog('USER_REGISTERED', { userId: id, email: email.toLowerCase(), ip: req.ip,
+    ...(inviteIndex >= 0 ? { invite: inviteIndex + 1 } : {}) });
   res.status(201).json({ token: issueToken(user), user });
 }));
 
@@ -603,8 +808,9 @@ app.get('/api/progress/:courseSlug', authRequired, asyncHandler(async (req, res)
 app.put('/api/progress/:courseSlug/:moduleSlug', authRequired, asyncHandler(async (req, res) => {
   const { courseSlug, moduleSlug } = req.params;
 
-  const course = await db.get('SELECT id FROM courses WHERE slug = ?', [courseSlug]);
-  if (!course) return res.status(404).json({ error: 'Course not found.' });
+  // Only enrolled learners record progress (it drives certificate issuance).
+  const course = await enrolledCourse(req.user, courseSlug);
+  if (!course) return res.status(404).json({ error: 'Course not found or not enrolled.' });
 
   const module = await db.get(
     'SELECT id FROM modules WHERE course_id = ? AND slug = ?', [course.id, moduleSlug]
@@ -674,7 +880,8 @@ app.put('/api/progress/:courseSlug/:moduleSlug', authRequired, asyncHandler(asyn
 /** POST /api/progress/:courseSlug/:moduleSlug/complete — mark chapter complete */
 app.post('/api/progress/:courseSlug/:moduleSlug/complete', authRequired, asyncHandler(async (req, res) => {
   const { courseSlug, moduleSlug } = req.params;
-  const course = await db.get('SELECT id FROM courses WHERE slug = ?', [courseSlug]);
+  // Completing a chapter can issue a public certificate, so require enrollment.
+  const course = await enrolledCourse(req.user, courseSlug);
   const module = await db.get('SELECT id FROM modules WHERE course_id = ? AND slug = ?', [course?.id, moduleSlug]);
   if (!course || !module) return res.status(404).json({ error: 'Not found.' });
 
@@ -983,6 +1190,33 @@ app.get('/api/admin/users', adminRequired, asyncHandler(async (req, res) => {
 }));
 
 
+/** POST /api/admin/users — create an account (the only way in when sign-up is closed). */
+app.post('/api/admin/users', adminRequired, asyncHandler(async (req, res) => {
+  const { email, password, display_name, role = 'student' } = req.body;
+  if (!email || !password) return res.status(400).json({ error: 'email and password required.' });
+  if (!validateEmail(email)) return res.status(400).json({ error: 'Invalid email format.' });
+  if (!['student', 'instructor', 'admin'].includes(role)) {
+    return res.status(400).json({ error: 'role must be student, instructor or admin.' });
+  }
+  const pwCheck = validatePassword(password);
+  if (!pwCheck.valid) return res.status(400).json({ error: pwCheck.errors.join(' ') });
+
+  const emailLower = email.toLowerCase();
+  const exists = await db.get('SELECT id FROM users WHERE email = ?', [emailLower]);
+  if (exists) return res.status(409).json({ error: 'An account with this email already exists.' });
+
+  const id = uuid();
+  const hash = await bcrypt.hash(password, 12);
+  await db.run(
+    'INSERT INTO users (id, email, display_name, password_hash, role) VALUES (?, ?, ?, ?, ?)',
+    [id, emailLower, display_name ? String(display_name).slice(0, 100) : null, hash, role]
+  );
+  securityLog('USER_CREATED_BY_ADMIN', { userId: id, role, by: req.user.sub, ip: req.ip });
+  const user = await db.get('SELECT id, email, display_name, role, is_active, created_at FROM users WHERE id = ?', [id]);
+  res.status(201).json({ user });
+}));
+
+
 /** GET /api/admin/users/:userId/progress — one user's full progress */
 app.get('/api/admin/users/:userId/progress', adminRequired, asyncHandler(async (req, res) => {
   const rows = await db.all(
@@ -1205,67 +1439,78 @@ app.post(
   asyncHandler(async (req, res) => {
     if (!req.file) return res.status(400).json({ error: 'No file uploaded.' });
 
-    const { course_id, module_id, parsing_mode } = req.body;
-    if (!course_id) return res.status(400).json({ error: 'course_id is required.' });
+    // The upload is only a hand-off copy: the importer keeps what it needs. It is
+    // deleted once forwarded, and on every other path (no importer, bad input,
+    // errors), so uploaded documents do not pile up on the LMS disk.
+    const removeUpload = () => fs.promises.unlink(req.file.path).catch(() => { /* already gone */ });
+    let handedOff = false;
+    try {
+      const { course_id, module_id, parsing_mode } = req.body;
+      if (!course_id) return res.status(400).json({ error: 'course_id is required.' });
 
-    // Detect source_type from mime
-    const mime = req.file.mimetype;
-    let source_type = 'mixed';
-    if (mime === 'application/pdf') source_type = 'pdf';
-    else if (mime.includes('word') || mime.includes('docx')) source_type = 'docx';
-    else if (mime.startsWith('image/')) source_type = 'image';
+      // Detect source_type from mime
+      const mime = req.file.mimetype;
+      let source_type = 'mixed';
+      if (mime === 'application/pdf') source_type = 'pdf';
+      else if (mime.includes('word') || mime.includes('docx')) source_type = 'docx';
+      else if (mime.startsWith('image/')) source_type = 'image';
 
-    const jobId = uuid();
-    const ts    = now();
+      const jobId = uuid();
+      const ts    = now();
 
-    await db.run(
-      `INSERT INTO question_import_jobs
-         (id, instructor_user_id, course_id, module_id, source_filename, source_type,
-          status, parsing_mode, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, 'pending', ?, ?)`,
-      [jobId, req.user.sub, course_id, module_id || null,
-       req.file.originalname, source_type, parsing_mode || 'auto', ts]
-    );
+      await db.run(
+        `INSERT INTO question_import_jobs
+           (id, instructor_user_id, course_id, module_id, source_filename, source_type,
+            status, parsing_mode, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, 'pending', ?, ?)`,
+        [jobId, req.user.sub, course_id, module_id || null,
+         req.file.originalname, source_type, parsing_mode || 'auto', ts]
+      );
 
-    // Forward to importer microservice asynchronously
-    // The importer only accepts authenticated calls, so without the shared
-    // secret the integration is reported as unavailable rather than attempted.
-    const importerAvailable = !!process.env.IMPORTER_URL && !!LMS_API_KEY;
-    if (process.env.IMPORTER_URL && !LMS_API_KEY) {
-      securityLog('QUESTION_IMPORT_DISABLED', {
-        requestId: req.requestId,
-        reason: 'LMS_API_KEY is not configured.',
-        path: req.path,
-      });
+      // Forward to importer microservice asynchronously
+      // The importer only accepts authenticated calls, so without the shared
+      // secret the integration is reported as unavailable rather than attempted.
+      const importerAvailable = !!process.env.IMPORTER_URL && !!LMS_API_KEY;
+      if (process.env.IMPORTER_URL && !LMS_API_KEY) {
+        securityLog('QUESTION_IMPORT_DISABLED', {
+          requestId: req.requestId,
+          reason: 'LMS_API_KEY is not configured.',
+          path: req.path,
+        });
+      }
+      if (importerAvailable) {
+        // Fire-and-forget — importer POSTs results back via /api/admin/question-imports/:id/results
+        //
+        // Built-in FormData rather than the form-data package: the latter is a Node
+        // stream, and handing it to fetch() as a body sent a truncated request that
+        // the importer's multer rejected. The built-in also escapes the filename
+        // itself, so the attacker-controlled req.file.originalname can no longer
+        // inject CRLF into the multipart headers (GHSA-hmw2-7cc7-3qxx).
+        const form = new FormData();
+        form.append('file', await fs.openAsBlob(req.file.path, { type: mime }), req.file.originalname);
+        form.append('job_id', jobId);
+        form.append('parsing_mode', parsing_mode || 'auto');
+
+        const fetchFn = globalThis.fetch || require('node-fetch');
+        handedOff = true;
+        fetchFn(`${IMPORTER_URL}/parse`, {
+          method  : 'POST',
+          // Content-Type (with boundary) is set by fetch from the FormData body.
+          headers : {
+            // /parse is guarded by the same shared secret the importer uses when
+            // calling back into /api/admin/question-imports/:id/results.
+            Authorization: `Bearer ${LMS_API_KEY}`,
+          },
+          body    : form,
+        }).catch(err => console.error('[QImport] Failed to reach importer service:', err.message))
+          .finally(removeUpload);
+      }
+
+      const job = await db.get('SELECT * FROM question_import_jobs WHERE id = ?', [jobId]);
+      res.status(201).json({ job, importer_queued: importerAvailable });
+    } finally {
+      if (!handedOff) await removeUpload();
     }
-    if (importerAvailable) {
-      // Fire-and-forget — importer POSTs results back via /api/admin/question-imports/:id/results
-      //
-      // Built-in FormData rather than the form-data package: the latter is a Node
-      // stream, and handing it to fetch() as a body sent a truncated request that
-      // the importer's multer rejected. The built-in also escapes the filename
-      // itself, so the attacker-controlled req.file.originalname can no longer
-      // inject CRLF into the multipart headers (GHSA-hmw2-7cc7-3qxx).
-      const form = new FormData();
-      form.append('file', await fs.openAsBlob(req.file.path, { type: mime }), req.file.originalname);
-      form.append('job_id', jobId);
-      form.append('parsing_mode', parsing_mode || 'auto');
-
-      const fetchFn = globalThis.fetch || require('node-fetch');
-      fetchFn(`${IMPORTER_URL}/parse`, {
-        method  : 'POST',
-        // Content-Type (with boundary) is set by fetch from the FormData body.
-        headers : {
-          // /parse is guarded by the same shared secret the importer uses when
-          // calling back into /api/admin/question-imports/:id/results.
-          Authorization: `Bearer ${LMS_API_KEY}`,
-        },
-        body    : form,
-      }).catch(err => console.error('[QImport] Failed to reach importer service:', err.message));
-    }
-
-    const job = await db.get('SELECT * FROM question_import_jobs WHERE id = ?', [jobId]);
-    res.status(201).json({ job, importer_queued: importerAvailable });
   })
 );
 
@@ -1769,7 +2014,8 @@ app.use((err, req, res, _next) => {
 if (require.main === module) {
   app.listen(PORT, () => {
     console.log(`Study Buddy API running on http://localhost:${PORT}`);
-    console.log(`  Database : ${IS_PG ? process.env.DATABASE_URL : (process.env.DB_PATH || './db/studybuddy.db')}`);
+    // Never print the Postgres password: mask the userinfo part of DATABASE_URL.
+    console.log(`  Database : ${IS_PG ? String(process.env.DATABASE_URL).replace(/\/\/[^@/]*@/, '//***@') : (process.env.DB_PATH || './db/studybuddy.db')}`);
     console.log(`  CORS     : ${CORS_ORIGIN}`);
   });
 }

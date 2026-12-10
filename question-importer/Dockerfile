@@ -1,7 +1,23 @@
-FROM node:22-slim
+# ──────────────────────────────────────────────────────────────────────────────
+# Question Importer Container
+# ──────────────────────────────────────────────────────────────────────────────
+# Two stages. canvas needs a full C/C++ toolchain and the cairo/pango *-dev
+# headers to build, but only the matching shared libraries to run. The
+# single-stage build shipped build-essential, python3 and every -dev package to
+# production, which is where the debian/python3.11 and expat findings came from.
+#
+# Base is trixie (Debian 13). The bookworm base carried the exact package
+# versions on the CVE report — glibc 2.36-9+deb12u14, expat 2.5.0-1+deb12u2,
+# openssl 3.0.20-1~deb12u2, python3.11 3.11.2-6+deb12u8.
+# ──────────────────────────────────────────────────────────────────────────────
+
+# ── Stage 1: build native modules ─────────────────────────────────────────────
+FROM node:22-trixie-slim AS builder
 
 # canvas native build deps
-RUN apt-get update && apt-get install -y --no-install-recommends \
+RUN apt-get update \
+    && apt-get upgrade -y \
+    && apt-get install -y --no-install-recommends \
     build-essential \
     libcairo2-dev \
     libpango1.0-dev \
@@ -15,10 +31,42 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 WORKDIR /app
 
-COPY package.json ./
-RUN npm install --omit=dev
+# Install exactly what package-lock.json records (no floating versions).
+COPY package.json package-lock.json ./
+RUN npm ci --omit=dev
+
+
+# ── Stage 2: runtime ──────────────────────────────────────────────────────────
+FROM node:22-trixie-slim AS runtime
+
+# Runtime shared libraries only — the -dev headers and the compiler stay in the
+# builder stage. These are the .so files canvas links against at load time.
+RUN apt-get update \
+    && apt-get upgrade -y \
+    && apt-get install -y --no-install-recommends \
+    libcairo2 \
+    libpango-1.0-0 \
+    libpangocairo-1.0-0 \
+    libjpeg62-turbo \
+    libgif7 \
+    librsvg2-2 \
+    fontconfig \
+  && rm -rf /var/lib/apt/lists/*
+
+# Drop the npm CLI from the runtime image. The container runs `node server.js`,
+# so npm is never invoked here — but its vendored dependencies (tar, pacote,
+# sigstore, brace-expansion) are what an image scanner reports against this
+# image. Removing it deletes that whole class of finding along with a package
+# manager an attacker could otherwise use.
+RUN rm -rf /usr/local/lib/node_modules/npm && rm -f /usr/local/bin/npm /usr/local/bin/npx
+
+WORKDIR /app
 
 COPY . .
+
+# Prebuilt dependency tree from the builder — no compiler in this image. Copied
+# after `COPY . .` so a node_modules in the build context can never shadow it.
+COPY --from=builder /app/node_modules ./node_modules
 
 # Writable dirs for uploads and image extraction results
 RUN mkdir -p /tmp/qimport-uploads /tmp/qimport-results \

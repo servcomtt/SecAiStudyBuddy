@@ -1,8 +1,8 @@
 'use strict';
 
 /**
- * Guards against regressions: primary mobile/main toolbars stay at the top
- * (study-spa #bottom-nav, webapp .mobile-nav).
+ * Guards against regressions: the primary mobile toolbar stays at the top
+ * (study-spa #bottom-nav).
  */
 
 const { test } = require('node:test');
@@ -36,25 +36,4 @@ test('study-spa #bottom-nav is fixed to the top, not the viewport bottom', () =>
   assert.match(block, /\bposition:\s*fixed\b/);
   assert.match(block, /\btop:\s*0\b/);
   assert.ok(!/\bbottom:\s*0\b/.test(block), '#bottom-nav must not pin to bottom: 0');
-});
-
-test('webapp .mobile-nav uses fixed top in the narrow layout breakpoint', () => {
-  const filePath = path.join(__dirname, '..', 'webapp', 'app', 'globals.css');
-  const css = fs.readFileSync(filePath, 'utf8');
-  const breakpoint = css.indexOf('@media (max-width: 860px)');
-  assert.ok(breakpoint >= 0, 'expected max-width 860px breakpoint');
-  const fromBp = css.slice(breakpoint);
-  const block = firstBracedBlock(fromBp, '.mobile-nav {');
-  assert.match(block, /\bposition:\s*fixed\b/);
-  assert.match(block, /\btop:\s*0\b/);
-  assert.ok(!/\bbottom:\s*0\b/.test(block), '.mobile-nav must not pin to bottom: 0');
-});
-
-test('webapp root layout lists MobileToolbar before topbar', () => {
-  const filePath = path.join(__dirname, '..', 'webapp', 'app', 'layout.tsx');
-  const src = fs.readFileSync(filePath, 'utf8');
-  const tMobile = src.indexOf('<MobileToolbar');
-  const tTop = src.indexOf('<header className="topbar"');
-  assert.ok(tMobile >= 0 && tTop >= 0);
-  assert.ok(tMobile < tTop, 'MobileToolbar should render above the top bar');
 });

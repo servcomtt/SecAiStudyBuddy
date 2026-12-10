@@ -16,6 +16,15 @@ const { randomUUID, timingSafeEqual } = require('crypto');
  *   A10:2025 – SSRF                          (service callback restrictions)
  */
 
+// Code labs (course.config.js codeLabs.skulpt) load Skulpt from jsDelivr; allow exactly those two files.
+let SKULPT_SRC = '';
+try {
+  const course = require('../course.config.js');
+  if (course.codeLabs && course.codeLabs.skulpt) {
+    SKULPT_SRC = ' https://cdn.jsdelivr.net/npm/skulpt@1.2.0/dist/skulpt.min.js https://cdn.jsdelivr.net/npm/skulpt@1.2.0/dist/skulpt-stdlib.js';
+  }
+} catch { /* no course config: no code labs */ }
+
 function isProduction() {
   // Trimmed: a stray space in NODE_ENV must not silently disable the
   // production guards that refuse to start on a default secret.
@@ -165,11 +174,11 @@ function securityHeaders() {
     // nonce only after those scripts are extracted to external files.
     res.set('Content-Security-Policy', [
       "default-src 'self'",
-      "script-src 'self' 'unsafe-inline'",
+      "script-src 'self' 'unsafe-inline'" + SKULPT_SRC,
       "style-src 'self' 'unsafe-inline'",
       "img-src 'self' data: blob:",
       "font-src 'self'",
-      "connect-src 'self' http://localhost:3002 http://127.0.0.1:3002",
+      "connect-src 'self'",
       "frame-ancestors 'none'",
       "base-uri 'self'",
       "form-action 'self'",
@@ -242,6 +251,17 @@ function bodySizeLimit(maxBytes = 1024 * 1024) {  // 1 MB default for JSON
     }
     next();
   };
+}
+
+// A secret copied from .env.example or left at a dev default is public (the
+// example file is in the repository), so anyone could forge tokens with it.
+const PLACEHOLDER_SECRET_RE = /^(replace[-_ ]?with|dev-|change[-_ ]?me|your[-_]|example|placeholder|secret$|password$)/i;
+const MIN_SECRET_LENGTH = 16;
+function isWeakSecret(value) {
+  const v = typeof value === 'string' ? value.trim() : '';
+  if (v.length < MIN_SECRET_LENGTH) return true;
+  if (PLACEHOLDER_SECRET_RE.test(v)) return true;
+  return /CHANGE[-_ ]?(ME|IN[-_ ]?PRODUCTION)/i.test(v);
 }
 
 function secretsEqual(a, b) {
@@ -405,5 +425,6 @@ module.exports = {
   AccountLockout,
   csrfHeaderCheck,
   secretsEqual,
+  isWeakSecret,
   PASSWORD_POLICY,
 };

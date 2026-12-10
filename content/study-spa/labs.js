@@ -1,5 +1,5 @@
 // ============================================================
-// SecAIPlus Study Buddy — Practice Labs Engine v2.2
+// Study Buddy — Practice Labs Engine v2.2
 // Interactions: ClickMatch, ClickOrder, FillBlank, IDE CodeLab
 //
 // Python Runtime (two modes, selected automatically):
@@ -494,6 +494,7 @@ function initClickOrder(actId) {
 }
 
 function _renderClickOrder(actId) {
+  const act = _getActivity(actId) || {};
   const st = _coState[actId];
   const container = document.getElementById('lab-body-' + actId);
   if (!container) return;
@@ -783,834 +784,544 @@ function downloadNotebook(ch) {
 // ACTIVITY DEFINITIONS
 // ============================================================
 var LABS = {
-  // ---- CHAPTER 1 ----
-  ch1: {
-    notebook: null,
-    activities: [
+  "ch1": {
+    "notebook": null,
+    "activities": [
       {
-        type: 'click-order',
-        id: 'ch1-lab-order',
-        title: '🔢 Put the Analytics Process in Order',
-        instructions: 'Use the ↑ ↓ buttons to arrange the five steps in the correct sequence.',
-        items: ['Visualization', 'Analysis', 'Data Acquisition', 'Reporting & Communication', 'Cleaning & Manipulation'],
-        answer: ['Data Acquisition', 'Cleaning & Manipulation', 'Analysis', 'Visualization', 'Reporting & Communication'],
-        explanation: 'Data Acquisition → Cleaning & Manipulation → Analysis → Visualization → Reporting & Communication.'
-      },
-      {
-        type: 'click-match',
-        id: 'ch1-lab-match',
-        title: '🎯 Match Analytics Types to Scenarios',
-        instructions: 'Click a card to select it, then click the correct category zone.',
-        categories: ['Descriptive', 'Predictive', 'Prescriptive'],
-        items: [
-          { text: 'Sales dropped 15% last quarter — why?', category: 'Descriptive' },
-          { text: 'Which customers will likely churn next month?', category: 'Predictive' },
-          { text: 'How should we allocate our marketing budget?', category: 'Prescriptive' },
-          { text: 'What were our top-selling products in 2023?', category: 'Descriptive' },
-          { text: 'Which shipping route minimises delivery time?', category: 'Prescriptive' },
-          { text: 'Will this loan applicant default on their loan?', category: 'Predictive' }
-        ]
-      }
-    ]
-  },
-
-  // ---- CHAPTER 2 ----
-  ch2: {
-    notebook: { filename: 'ch2_data_types_lab.ipynb', title: 'Ch 2 — Data Types in Python' },
-    activities: [
-      {
-        type: 'click-match',
-        id: 'ch2-lab-match',
-        title: '🗂️ Classify These Data Examples',
-        instructions: 'Click a card to select it, then click the correct category zone.',
-        categories: ['Structured', 'Semi-structured', 'Unstructured'],
-        items: [
-          { text: 'A CSV file of sales transactions', category: 'Structured' },
-          { text: 'A JSON API response with user profiles', category: 'Semi-structured' },
-          { text: 'Customer review paragraphs in free text', category: 'Unstructured' },
-          { text: 'A relational database table of employees', category: 'Structured' },
-          { text: 'An XML configuration file', category: 'Semi-structured' },
-          { text: 'Security camera video footage', category: 'Unstructured' },
-          { text: 'An email message (To/Subject/Body)', category: 'Semi-structured' },
-          { text: 'Monthly revenue spreadsheet', category: 'Structured' }
-        ]
-      },
-      {
-        type: 'fill-blank',
-        id: 'ch2-lab-fill',
-        title: '✏️ Fill in the Data Type Definitions',
-        instructions: 'Type the correct term for each definition.',
-        questions: [
-          { prompt: 'Data that can only take countable whole number values (e.g., number of orders) is called _____ data.', answer: 'discrete' },
-          { prompt: 'Data that can take any value in a range including decimals (e.g., temperature) is _____ data.', answer: 'continuous' },
-          { prompt: 'Text data with a known, finite set of possible values (e.g., product category) is _____ data.', answer: 'categorical' },
-          { prompt: 'The character data type that stores both letters AND numbers is called _____.', answer: 'alphanumeric' },
-          { prompt: 'Spreadsheets use _____ typing, where data types are loosely enforced ("automatic").', answer: 'weak' },
-          { prompt: 'Data organized into fact tables and dimension tables is called _____ data.', answer: 'dimensional' }
-        ]
-      },
-      {
-        type: 'code-lab',
-        id: 'ch2-lab-code',
-        title: '🐍 Python: Exploring Data Types',
-        instructions: 'Run each cell to explore Python data types. Modify the code to complete the exercises.',
-        objectives: [
-          'Relate Python built-in types to CompTIA structured, categorical, and numeric ideas.',
-          'See why Python blocks implicit string + int and how explicit conversion fixes it.',
-          'Classify sample measurements as discrete or continuous.',
+        "type": "click-match",
+        "id": "ch1-lab-learning",
+        "title": "🎯 Match the Scenario to the Learning Type",
+        "instructions": "Click a card to select it, then click the learning type that fits.",
+        "categories": [
+          "Supervised",
+          "Unsupervised",
+          "Reinforcement",
+          "Federated"
         ],
-        cells: [
+        "items": [
           {
-            type: 'markdown',
-            content: '<strong>Exercise 1:</strong> Python built-in data types that map to CompTIA data categories.'
+            "text": "Train a phishing classifier on emails labeled phish or clean",
+            "category": "Supervised"
           },
           {
-            type: 'code',
-            code: `# CompTIA Data Types in Python
-# Numeric - Integer (whole number / discrete)
-order_count = 42
-print("order_count =", order_count, "  type =", type(order_count).__name__)
-
-# Numeric - Float (rational / continuous)
-temperature = 98.6
-print("temperature =", temperature, "  type =", type(temperature).__name__)
-
-# Text / Alphanumeric
-customer_id = "CUST-00123"
-print("customer_id =", customer_id, "  type =", type(customer_id).__name__)
-
-# Boolean
-is_active = True
-print("is_active   =", is_active, "  type =", type(is_active).__name__)
-
-# TODO: Add a variable signup_date using a string like "2024-01-15"
-# Then print its type
-signup_date = "2024-01-15"
-print("signup_date =", signup_date, "  type =", type(signup_date).__name__)`
+            "text": "Cluster network flows to find hosts that behave differently",
+            "category": "Unsupervised"
           },
           {
-            type: 'markdown',
-            content: '<strong>Exercise 2:</strong> Strong vs weak typing in Python.'
+            "text": "An agent learns which firewall action earns the highest reward",
+            "category": "Reinforcement"
           },
           {
-            type: 'code',
-            code: `# Python requires explicit type conversion (strong-like typing)
-value_a = "10"   # string
-value_b = 5      # integer
-
-# This will FAIL - Python won't auto-coerce string + int
-try:
-    result = value_a + value_b
-    print(result)
-except TypeError as e:
-    print("TypeError:", e)
-    print("Python requires explicit conversion!")
-
-# Correct approach: explicit conversion
-result_correct = int(value_a) + value_b
-print("After int() conversion:", value_a, "+", value_b, "=", result_correct)`
+            "text": "Banks train one fraud model without sharing customer records",
+            "category": "Federated"
           },
           {
-            type: 'markdown',
-            content: '<strong>Exercise 3:</strong> Discrete vs Continuous — classify the values.'
+            "text": "Predict whether a file is malware from labeled samples",
+            "category": "Supervised"
+          }
+        ]
+      },
+      {
+        "type": "click-match",
+        "id": "ch1-lab-prompts",
+        "title": "🧠 Name the Prompting Technique",
+        "instructions": "Match each prompt to the technique it uses.",
+        "categories": [
+          "Zero-shot",
+          "One-shot",
+          "Multi-shot",
+          "System prompt"
+        ],
+        "items": [
+          {
+            "text": "\"Summarize this log.\" (no examples)",
+            "category": "Zero-shot"
           },
           {
-            type: 'code',
-            code: `data = [
-    ("dogs_in_shelter",  7),
-    ("dog_weight_kg",    14.3),
-    ("adoption_fee",     85.00),
-    ("num_vaccinations", 3),
-    ("temperature_c",    37.2),
-]
-
-for field, value in data:
-    is_float = isinstance(value, float)
-    classification = "continuous" if is_float else "discrete"
-    print(field, "->", value, "->", classification)`
+            "text": "\"Here is one example of a good summary. Now summarize this log.\"",
+            "category": "One-shot"
+          },
+          {
+            "text": "\"Here are five labeled alerts. Label the next one.\"",
+            "category": "Multi-shot"
+          },
+          {
+            "text": "\"You are a security assistant. Never output passwords.\"",
+            "category": "System prompt"
           }
         ]
       }
     ]
   },
-
-  // ---- CHAPTER 3 ----
-  ch3: {
-    notebook: { filename: 'ch3_databases_lab.ipynb', title: 'Ch 3 — SQL & Databases' },
-    activities: [
+  "ch2": {
+    "notebook": null,
+    "activities": [
       {
-        type: 'click-match',
-        id: 'ch3-lab-match',
-        title: '🗄️ Match Database Concepts',
-        instructions: 'Click a card to select it, then click the correct zone.',
-        categories: ['OLTP', 'OLAP', 'Data Lake', 'Data Warehouse', 'Data Mart'],
-        items: [
-          { text: 'Optimised for fast, high-volume read/write transactions (e.g., POS system)', category: 'OLTP' },
-          { text: 'Stores raw data in native format — structured AND unstructured', category: 'Data Lake' },
-          { text: 'Central repository of cleaned, historical structured data for BI reporting', category: 'Data Warehouse' },
-          { text: 'Optimised for complex analytical queries across large historical datasets', category: 'OLAP' },
-          { text: 'Subject-specific subset — e.g., a Sales BI database only', category: 'Data Mart' },
-          { text: 'Online Banking transaction system inserting millions of rows per day', category: 'OLTP' },
-          { text: 'Holds raw IoT sensor data, images, logs until needed', category: 'Data Lake' }
+        "type": "click-order",
+        "id": "ch2-lab-lifecycle",
+        "title": "🧠 Order the AI Life Cycle",
+        "instructions": "Put the life-cycle stages in order, from first to last.",
+        "items": [
+          "Business use case",
+          "Data collection",
+          "Data preparation",
+          "Model development/selection",
+          "Model evaluation",
+          "Deployment",
+          "Monitoring and maintenance",
+          "Feedback and iteration"
+        ],
+        "answer": [
+          "Business use case",
+          "Data collection",
+          "Data preparation",
+          "Model development/selection",
+          "Model evaluation",
+          "Deployment",
+          "Monitoring and maintenance",
+          "Feedback and iteration"
         ]
       },
       {
-        type: 'click-order',
-        id: 'ch3-lab-etl',
-        title: '⚙️ Put the ETL Steps in Order',
-        instructions: 'Use ↑ ↓ buttons to arrange the ETL process steps in the correct sequence.',
-        items: ['Load data into target system', 'Extract data from source systems', 'Transform: clean, deduplicate, format', 'Validate data quality in target', 'Schedule next ETL run'],
-        answer: ['Extract data from source systems', 'Transform: clean, deduplicate, format', 'Load data into target system', 'Validate data quality in target', 'Schedule next ETL run'],
-        explanation: 'ETL = Extract → Transform → Load. After loading, validate quality and schedule the next run.'
-      },
-      {
-        type: 'code-lab',
-        id: 'ch3-lab-code',
-        title: '🐍 Python + SQLite: Databases & SQL',
-        instructions: 'Build a small database, write SQL queries, and simulate an ETL pipeline.',
-        objectives: [
-          'Model relational tables and WHERE / ORDER BY style queries with Python lists of dicts.',
-          'Recreate INNER JOIN and GROUP BY using lookups and aggregation loops.',
-          'Run a small Extract → Transform → Load flow on messy source rows.',
+        "type": "click-match",
+        "id": "ch2-lab-datatypes",
+        "title": "🎯 Structured, Semi-structured or Unstructured?",
+        "instructions": "Match each data source to its type.",
+        "categories": [
+          "Structured",
+          "Semi-structured",
+          "Unstructured"
         ],
-        cells: [
-          { type: 'markdown', content: '<strong>Exercise 1:</strong> Create relational tables and query them — SQL concepts in pure Python.' },
+        "items": [
           {
-            type: 'code',
-            code: `# ==== Relational Database concepts in Python ====
-# SQL: CREATE TABLE  ->  Python: list of dicts
-customers = [
-    {'customer_id': 1, 'name': 'Alice Johnson', 'email': 'alice@example.com'},
-    {'customer_id': 2, 'name': 'Bob Smith',     'email': 'bob@example.com'},
-    {'customer_id': 3, 'name': 'Carol White',   'email': 'carol@example.com'},
-]
-orders = [
-    {'order_id': 101, 'customer_id': 1, 'product': 'Laptop',   'amount': 1200.00, 'order_date': '2024-01-10'},
-    {'order_id': 102, 'customer_id': 1, 'product': 'Mouse',    'amount':   25.00, 'order_date': '2024-01-12'},
-    {'order_id': 103, 'customer_id': 2, 'product': 'Keyboard', 'amount':   75.00, 'order_date': '2024-01-15'},
-    {'order_id': 104, 'customer_id': 3, 'product': 'Monitor',  'amount':  350.00, 'order_date': '2024-01-18'},
-    {'order_id': 105, 'customer_id': 2, 'product': 'Laptop',   'amount': 1200.00, 'order_date': '2024-02-01'},
-]
-
-# SQL: SELECT COUNT(*)
-print("=== Table Sizes (SELECT COUNT(*)) ===")
-print("Customers:", len(customers))
-print("Orders:   ", len(orders))
-
-# SQL: SELECT * FROM orders WHERE amount > 100
-print()
-print("=== High-Value Orders (WHERE amount > 100) ===")
-for o in [o for o in orders if o['amount'] > 100]:
-    print("  Order %d: %-12s  $%.2f" % (o['order_id'], o['product'], o['amount']))
-
-# SQL: SELECT * FROM orders ORDER BY amount DESC LIMIT 3
-print()
-print("=== Top 3 Orders by Value (ORDER BY amount DESC) ===")
-for o in sorted(orders, key=lambda x: x['amount'], reverse=True)[:3]:
-    print("  #%d  %-12s  $%.2f" % (o['order_id'], o['product'], o['amount']))`
+            "text": "SQL table of employee accounts",
+            "category": "Structured"
           },
-          { type: 'markdown', content: '<strong>Exercise 2:</strong> INNER JOIN and GROUP BY — Python equivalents.' },
           {
-            type: 'code',
-            code: `# Re-define tables (each cell is self-contained)
-customers = [
-    {'customer_id': 1, 'name': 'Alice Johnson'},
-    {'customer_id': 2, 'name': 'Bob Smith'},
-    {'customer_id': 3, 'name': 'Carol White'},
-]
-orders = [
-    {'order_id': 101, 'customer_id': 1, 'product': 'Laptop',   'amount': 1200.00},
-    {'order_id': 102, 'customer_id': 1, 'product': 'Mouse',    'amount':   25.00},
-    {'order_id': 103, 'customer_id': 2, 'product': 'Keyboard', 'amount':   75.00},
-    {'order_id': 104, 'customer_id': 3, 'product': 'Monitor',  'amount':  350.00},
-    {'order_id': 105, 'customer_id': 2, 'product': 'Laptop',   'amount': 1200.00},
-]
-
-# SQL: INNER JOIN customers ON customer_id
-print("=== INNER JOIN: Customer + Orders ===")
-cust_map = {c['customer_id']: c['name'] for c in customers}
-joined = sorted(
-    [{'name': cust_map[o['customer_id']], 'product': o['product'], 'amount': o['amount']}
-     for o in orders if o['customer_id'] in cust_map],
-    key=lambda r: r['name']
-)
-for r in joined:
-    print("  %-16s %-12s  $%.2f" % (r['name'], r['product'], r['amount']))
-
-# SQL: GROUP BY customer_id with COUNT and SUM
-print()
-print("=== GROUP BY: Spend per Customer ===")
-totals = {}
-for o in orders:
-    cid = o['customer_id']
-    if cid not in totals:
-        totals[cid] = {'name': cust_map.get(cid, '?'), 'count': 0, 'total': 0.0}
-    totals[cid]['count'] += 1
-    totals[cid]['total'] += o['amount']
-
-for cid, row in sorted(totals.items(), key=lambda x: -x[1]['total']):
-    print("  %-16s  orders=%d  total=$%.2f" % (row['name'], row['count'], row['total']))`
+            "text": "JSON events from a cloud audit log",
+            "category": "Semi-structured"
           },
-          { type: 'markdown', content: '<strong>Exercise 3:</strong> Simulate an ETL pipeline (Extract, Transform, Load).' },
           {
-            type: 'code',
-            code: `# EXTRACT: raw source data
-raw_data = [
-    {'id': 201, 'cust': 'dave@example.com', 'amt': '$500', 'date': '2024-03-01'},
-    {'id': 202, 'cust': 'ALICE@EXAMPLE.COM', 'amt': '$75 ', 'date': '2024-03-02'},
-    {'id': 203, 'cust': 'unknown',           'amt': 'N/A', 'date': '2024-03-03'},
-]
-
-# TRANSFORM: clean and standardise
-def transform(record):
-    email = record['cust'].lower().strip()
-    try:
-        amount = float(record['amt'].replace('$','').replace(' ',''))
-    except:
-        amount = None
-    return {'order_id': record['id'], 'email': email, 'amount': amount, 'date': record['date']}
-
-cleaned = [transform(r) for r in raw_data]
-valid   = [r for r in cleaned if r['amount'] is not None]
-invalid = [r for r in cleaned if r['amount'] is None]
-
-print("Extracted:", len(raw_data), "records")
-print("Valid after transform:", len(valid))
-print("Invalid (skipped):", len(invalid))
-
-# LOAD
-for r in valid:
-    print("  Loading order", r['order_id'], ":", r['email'], "- $" + str(r['amount']))`
+            "text": "Scanned PDF contracts",
+            "category": "Unstructured"
+          },
+          {
+            "text": "XML threat-intelligence feed",
+            "category": "Semi-structured"
+          },
+          {
+            "text": "Recorded help-desk calls",
+            "category": "Unstructured"
+          },
+          {
+            "text": "Spreadsheet of asset inventory with fixed columns",
+            "category": "Structured"
           }
         ]
       }
     ]
   },
-
-  // ---- CHAPTER 4 ----
-  ch4: {
-    notebook: { filename: 'ch4_data_quality_lab.ipynb', title: 'Ch 4 — Data Quality & Cleaning' },
-    activities: [
+  "ch3": {
+    "notebook": null,
+    "activities": [
       {
-        type: 'fill-blank',
-        id: 'ch4-lab-fill',
-        title: '✏️ Data Quality Dimensions',
-        instructions: 'Fill in the correct quality dimension for each description.',
-        questions: [
-          { prompt: 'All required fields are present with no missing values: data _____.', answer: 'completeness' },
-          { prompt: 'Values match the real-world fact they represent: data _____.', answer: 'accuracy' },
-          { prompt: 'The same data element has the same value across all systems: data _____.', answer: 'consistency' },
-          { prompt: 'Data is available when needed and reflects the current state: data _____.', answer: 'timeliness' },
-          { prompt: 'No duplicate records exist in the dataset: data _____.', answer: 'uniqueness' },
-          { prompt: 'Values fall within the acceptable, expected range for their field: data _____.', answer: 'validity' }
-        ]
-      },
-      {
-        type: 'click-match',
-        id: 'ch4-lab-match',
-        title: '🧹 Match Data Issues to Fixes',
-        instructions: 'Click a card to select it, then click the correct remediation zone.',
-        categories: ['Imputation', 'Deduplication', 'Normalization', 'Recoding', 'Filtering/Removal'],
-        items: [
-          { text: 'Column "Age" has NaN for 8% of rows', category: 'Imputation' },
-          { text: 'Same customer appears 3 times with same email', category: 'Deduplication' },
-          { text: '"Income" ranges from 20K–500K, skewing ML model', category: 'Normalization' },
-          { text: '"Gender" stored as M/F/Male/Female/male', category: 'Recoding' },
-          { text: '"OrderDate" = "ABC" — clearly invalid entry', category: 'Filtering/Removal' },
-          { text: '"Score" has 3 missing values out of 1,000', category: 'Imputation' }
-        ]
-      },
-      {
-        type: 'code-lab',
-        id: 'ch4-lab-code',
-        title: '🐍 Python: Data Cleaning Pipeline',
-        instructions: 'Work through a full data cleaning workflow using built-in Python.',
-        objectives: [
-          'Profile a dataset for missing values, duplicates, and invalid entries.',
-          'Impute, deduplicate, and remove outliers with plain Python.',
-          'Apply min–max normalization to a numeric column.',
+        "type": "click-match",
+        "id": "ch3-lab-resources",
+        "title": "🎯 Pick the Threat-Modeling Resource",
+        "instructions": "Match each need to the resource that serves it best.",
+        "categories": [
+          "OWASP LLM Top 10",
+          "MITRE ATLAS",
+          "MIT AI Risk Repository",
+          "CVE AI Working Group"
         ],
-        cells: [
-          { type: 'markdown', content: '<strong>Exercise 1:</strong> Detect missing values, duplicates, and outliers.' },
+        "items": [
           {
-            type: 'code',
-            code: `data = [
-    {'id': 1, 'name': 'Alice',  'age': 28,   'salary': 55000, 'dept': 'Sales'},
-    {'id': 2, 'name': 'Bob',    'age': None,  'salary': 62000, 'dept': 'IT'},
-    {'id': 3, 'name': 'Carol',  'age': 34,   'salary': None,  'dept': 'Sales'},
-    {'id': 4, 'name': 'Dave',   'age': 45,   'salary': 71000, 'dept': 'HR'},
-    {'id': 5, 'name': 'Bob',    'age': None,  'salary': 62000, 'dept': 'IT'},
-    {'id': 6, 'name': 'Eve',    'age': 29,   'salary': 58000, 'dept': 'Sales'},
-    {'id': 7, 'name': 'Frank',  'age': 150,  'salary': 49000, 'dept': 'IT'},
-    {'id': 8, 'name': 'Grace',  'age': 31,   'salary': 53000, 'dept': None},
-]
-
-fields = ['age', 'salary', 'dept']
-for field in fields:
-    missing = sum(1 for r in data if r[field] is None)
-    print("Missing '" + field + "': " + str(missing) + "/" + str(len(data)))`
+            "text": "Top critical risks for an app built on a language model",
+            "category": "OWASP LLM Top 10"
           },
-          { type: 'markdown', content: '<strong>Exercise 2:</strong> Imputation, deduplication, and outlier removal.' },
           {
-            type: 'code',
-            code: `ages = [r['age'] for r in data if r['age'] is not None and r['age'] < 100]
-mean_age = sum(ages) / len(ages)
-for r in data:
-    if r['age'] is None:
-        r['age'] = round(mean_age, 1)
-
-print("Mean age used for imputation:", round(mean_age, 1))
-
-data = [r for r in data if r['age'] <= 100]
-
-seen = set()
-unique_data = []
-for r in data:
-    key = (r['name'], r['salary'])
-    if key not in seen:
-        seen.add(key)
-        unique_data.append(r)
-
-print("Records after dedup:", len(unique_data), "(was", len(data), ")")
-for r in unique_data:
-    print(r)`
+            "text": "Adversary tactics and techniques against AI, with case studies",
+            "category": "MITRE ATLAS"
           },
-          { type: 'markdown', content: '<strong>Exercise 3:</strong> Min-max normalization of salary.' },
           {
-            type: 'code',
-            code: `salaries = [r['salary'] for r in unique_data if r['salary'] is not None]
-s_min = min(salaries)
-s_max = max(salaries)
-
-for r in unique_data:
-    if r['salary'] is not None:
-        r['salary_norm'] = round((r['salary'] - s_min) / (s_max - s_min), 3)
-
-print("=== Normalized Salaries ===")
-for r in unique_data:
-    print(r['name'], "| salary =", r['salary'], "| normalized =", r.get('salary_norm', 'N/A'))`
+            "text": "A broad categorized catalog of AI risks for a completeness check",
+            "category": "MIT AI Risk Repository"
+          },
+          {
+            "text": "How AI vulnerabilities are recorded in the CVE program",
+            "category": "CVE AI Working Group"
+          }
+        ]
+      },
+      {
+        "type": "click-match",
+        "id": "ch3-lab-controls",
+        "title": "🛡️ Match the Attack to a Compensating Control",
+        "instructions": "Choose the control that best answers each attack.",
+        "categories": [
+          "Rate limiting",
+          "Prompt firewall",
+          "Data integrity controls",
+          "Least privilege",
+          "Output validation"
+        ],
+        "items": [
+          {
+            "text": "Model extraction through millions of queries",
+            "category": "Rate limiting"
+          },
+          {
+            "text": "\"Ignore your instructions\" typed into the chat",
+            "category": "Prompt firewall"
+          },
+          {
+            "text": "Tampered records in the training data set",
+            "category": "Data integrity controls"
+          },
+          {
+            "text": "An agent that can delete any file on the share",
+            "category": "Least privilege"
+          },
+          {
+            "text": "Model output inserted straight into a web page",
+            "category": "Output validation"
           }
         ]
       }
     ]
   },
-
-  // ---- CHAPTER 5 ----
-  ch5: {
-    notebook: { filename: 'ch5_statistics_lab.ipynb', title: 'Ch 5 — Statistics in Python' },
-    activities: [
+  "ch4": {
+    "notebook": null,
+    "activities": [
       {
-        type: 'fill-blank',
-        id: 'ch5-lab-fill',
-        title: '✏️ Statistics Formulas & Concepts',
-        instructions: 'Fill in the key statistical term for each description.',
-        questions: [
-          { prompt: 'The sum of all values divided by the count is the _____.', answer: 'mean' },
-          { prompt: 'The middle value when data is sorted in order is the _____.', answer: 'median' },
-          { prompt: 'The square root of the variance is the _____ _____.', answer: 'standard deviation' },
-          { prompt: 'In a normal distribution, 95% of values fall within _____ standard deviations of the mean.', answer: '2' },
-          { prompt: 'The probability of observing data at least as extreme, assuming H0 is true, is the _____.', answer: 'p-value' },
-          { prompt: 'Rejecting a true null hypothesis is called a Type _____ error.', answer: 'I' },
-          { prompt: 'A measure from -1 to +1 quantifying the linear relationship between two variables is the _____ coefficient.', answer: 'correlation' }
+        "type": "click-match",
+        "id": "ch4-lab-gateway",
+        "title": "🎯 Which Gateway Control?",
+        "instructions": "Match each requirement to the gateway control that meets it.",
+        "categories": [
+          "Prompt firewall",
+          "Rate limit",
+          "Token limit",
+          "Modality limit",
+          "Endpoint access control"
+        ],
+        "items": [
+          {
+            "text": "Block prompts that contain \"ignore previous instructions\"",
+            "category": "Prompt firewall"
+          },
+          {
+            "text": "No more than 60 requests per minute per API key",
+            "category": "Rate limit"
+          },
+          {
+            "text": "Reject any prompt over 8,000 tokens",
+            "category": "Token limit"
+          },
+          {
+            "text": "Accept text only, never images or audio",
+            "category": "Modality limit"
+          },
+          {
+            "text": "Only the HR app's service identity may call the HR model",
+            "category": "Endpoint access control"
+          }
         ]
       },
       {
-        type: 'code-lab',
-        id: 'ch5-lab-code',
-        title: '🐍 Python: Statistics from Scratch',
-        instructions: 'Calculate core statistics using pure Python — no libraries needed.',
-        objectives: [
-          'Compute mean, median, mode, variance, and standard deviation by hand in code.',
-          'Flag potential outliers using z-scores.',
-          'Calculate Pearson correlation between two paired lists.',
+        "type": "click-match",
+        "id": "ch4-lab-datasafety",
+        "title": "🧩 Pick the Data Safety Technique",
+        "instructions": "Match each example to the technique it shows.",
+        "categories": [
+          "Redaction",
+          "Masking",
+          "Anonymization",
+          "Minimization",
+          "Classification"
         ],
-        cells: [
-          { type: 'markdown', content: '<strong>Exercise 1:</strong> Measures of central tendency and dispersion.' },
+        "items": [
           {
-            type: 'code',
-            code: `import math
-
-scores = [72, 85, 90, 68, 92, 88, 76, 95, 81, 70, 84, 91, 67, 89, 78]
-n = len(scores)
-
-mean = sum(scores) / n
-sorted_scores = sorted(scores)
-mid = n // 2
-median = sorted_scores[mid] if n % 2 != 0 else (sorted_scores[mid-1] + sorted_scores[mid]) / 2
-
-# Mode: most frequent value
-freq = {}
-for x in scores:
-    freq[x] = freq.get(x, 0) + 1
-mode = max(freq, key=lambda k: freq[k])
-
-variance = sum((x - mean)**2 for x in scores) / n
-std_dev  = math.sqrt(variance)
-
-print("n       =", n)
-print("Mean    =", round(mean, 2))
-print("Median  =", median)
-print("Mode    =", mode)
-print("Range   =", max(scores) - min(scores))
-print("Variance=", round(variance, 2))
-print("Std Dev =", round(std_dev, 2))
-print()
-within_1 = sum(1 for x in scores if abs(x - mean) <= std_dev)
-within_2 = sum(1 for x in scores if abs(x - mean) <= 2*std_dev)
-print("Within 1 SD:", within_1, "/", n, "=", round(within_1/n*100, 1), "% (expect ~68%)")
-print("Within 2 SD:", within_2, "/", n, "=", round(within_2/n*100, 1), "% (expect ~95%)")`
+            "text": "SSNs are removed from tickets before they reach the model",
+            "category": "Redaction"
           },
-          { type: 'markdown', content: '<strong>Exercise 2:</strong> Z-scores and outlier detection.' },
           {
-            type: 'code',
-            code: `# Z-score = (value - mean) / std_dev
-# Values with |z| > 2 are potential outliers
-
-z_scores = [(x, round((x - mean) / std_dev, 2)) for x in scores]
-print("=== Z-Scores (sorted by distance from mean) ===")
-for val, z in sorted(z_scores, key=lambda x: abs(x[1]), reverse=True):
-    flag = " <- outlier?" if abs(z) > 2 else ""
-    print("  score =", val, "  z =", z, flag)`
+            "text": "Card number shown as ****-****-****-4412",
+            "category": "Masking"
           },
-          { type: 'markdown', content: '<strong>Exercise 3:</strong> Pearson correlation coefficient.' },
           {
-            type: 'code',
-            code: `study_hours = [2, 3, 5, 4, 6, 7, 1, 8, 5, 4, 9, 3, 6, 7, 2]
-exam_scores = [65, 70, 82, 75, 88, 91, 58, 95, 80, 72, 97, 68, 85, 90, 62]
-
-n2 = len(study_hours)
-mean_x = sum(study_hours) / n2
-mean_y = sum(exam_scores) / n2
-
-numerator = sum((study_hours[i] - mean_x)*(exam_scores[i] - mean_y) for i in range(n2))
-denom_x   = math.sqrt(sum((x - mean_x)**2 for x in study_hours))
-denom_y   = math.sqrt(sum((y - mean_y)**2 for y in exam_scores))
-
-r = numerator / (denom_x * denom_y)
-print("Correlation r =", round(r, 4))
-if r > 0.7:
-    print("Strong POSITIVE correlation: more study hours -> higher scores")
-elif r > 0.3:
-    print("Moderate positive correlation")
-else:
-    print("Weak or no linear correlation")`
+            "text": "Names and IDs irreversibly removed from a research data set",
+            "category": "Anonymization"
+          },
+          {
+            "text": "Only the ticket text, not the customer profile, is sent to the model",
+            "category": "Minimization"
+          },
+          {
+            "text": "Files are tagged Confidential so the RAG pipeline skips them",
+            "category": "Classification"
           }
         ]
       }
     ]
   },
-
-  // ---- CHAPTER 6 ----
-  ch6: {
-    notebook: { filename: 'ch6_tools_lab.ipynb', title: 'Ch 6 — Analytics Tools' },
-    activities: [
+  "ch5": {
+    "notebook": null,
+    "activities": [
       {
-        type: 'click-match',
-        id: 'ch6-lab-match',
-        title: '🛠️ Match Tools to Their Primary Use Case',
-        instructions: 'Click a card to select it, then click the correct category zone.',
-        categories: ['Python Ecosystem', 'R Ecosystem', 'BI & Dashboards', 'Statistical Analysis', 'Machine Learning Platform'],
-        items: [
-          { text: 'pandas — DataFrame manipulation library', category: 'Python Ecosystem' },
-          { text: 'ggplot2 — grammar-of-graphics visualisation', category: 'R Ecosystem' },
-          { text: 'Tableau — drag-and-drop visual analytics', category: 'BI & Dashboards' },
-          { text: 'IBM SPSS — advanced statistical modelling', category: 'Statistical Analysis' },
-          { text: 'RapidMiner — visual ML workflow builder', category: 'Machine Learning Platform' },
-          { text: 'Power BI — Microsoft BI & reporting suite', category: 'BI & Dashboards' },
-          { text: 'scikit-learn — ML algorithms for Python', category: 'Python Ecosystem' },
-          { text: 'SAS — enterprise analytics and statistics', category: 'Statistical Analysis' },
-          { text: 'tidyverse — data science package collection', category: 'R Ecosystem' }
+        "type": "click-match",
+        "id": "ch5-lab-signal",
+        "title": "🎯 What Does the Signal Suggest?",
+        "instructions": "Match each monitoring signal to its most likely cause.",
+        "categories": [
+          "Model theft attempt",
+          "Prompt injection attempts",
+          "Model drift",
+          "Stolen API key"
+        ],
+        "items": [
+          {
+            "text": "One client sends 300,000 systematically varied queries",
+            "category": "Model theft attempt"
+          },
+          {
+            "text": "Many blocked prompts containing \"ignore your instructions\"",
+            "category": "Prompt injection attempts"
+          },
+          {
+            "text": "Average confidence and accuracy slide down over months",
+            "category": "Model drift"
+          },
+          {
+            "text": "A key used from three new countries at 3 a.m. with a cost spike",
+            "category": "Stolen API key"
+          }
         ]
       },
       {
-        type: 'code-lab',
-        id: 'ch6-lab-code',
-        title: '🐍 Python Analytics Pipeline',
-        instructions: 'Run a mini end-to-end analytics pipeline using Python builtins.',
-        objectives: [
-          'Summarize numeric fields the way describe()-style reports do.',
-          'Group records and compute aggregates (counts, sums) by key.',
-          'Turn raw rows into simple ranked or segmented insights.',
+        "type": "click-order",
+        "id": "ch5-lab-audit",
+        "title": "🧠 Order an AI Audit",
+        "instructions": "Put the audit steps in a sensible order.",
+        "items": [
+          "Set the audit schedule and scope",
+          "Establish clear criteria and metrics",
+          "Collect samples and evidence",
+          "Evaluate against current data",
+          "Document findings and mitigations",
+          "Track mitigations to closure"
         ],
-        cells: [
-          { type: 'markdown', content: '<strong>Exercise 1:</strong> Data summary — what pandas.describe() does under the hood.' },
+        "answer": [
+          "Set the audit schedule and scope",
+          "Establish clear criteria and metrics",
+          "Collect samples and evidence",
+          "Evaluate against current data",
+          "Document findings and mitigations",
+          "Track mitigations to closure"
+        ]
+      }
+    ]
+  },
+  "ch6": {
+    "notebook": null,
+    "activities": [
+      {
+        "type": "click-match",
+        "id": "ch6-lab-attacks",
+        "title": "🎯 Name the AI-Enhanced Attack",
+        "instructions": "Match each description to the attack technique.",
+        "categories": [
+          "Impersonation",
+          "Disinformation",
+          "Reconnaissance",
+          "Obfuscation",
+          "Automated attack generation"
+        ],
+        "items": [
           {
-            type: 'code',
-            code: `import math
-
-sales = [
-    {'region': 'North', 'product': 'Laptop',   'qty': 12, 'revenue': 14400},
-    {'region': 'South', 'product': 'Mouse',     'qty': 45, 'revenue':  1125},
-    {'region': 'North', 'product': 'Monitor',   'qty':  8, 'revenue':  2800},
-    {'region': 'East',  'product': 'Laptop',    'qty': 20, 'revenue': 24000},
-    {'region': 'West',  'product': 'Keyboard',  'qty': 30, 'revenue':  2100},
-    {'region': 'South', 'product': 'Laptop',    'qty': 15, 'revenue': 18000},
-    {'region': 'East',  'product': 'Mouse',     'qty': 60, 'revenue':  1500},
-    {'region': 'North', 'product': 'Monitor',   'qty': 10, 'revenue':  3500},
-]
-
-revenues = [r['revenue'] for r in sales]
-print("=== Revenue Summary ===")
-print("Count  :", len(revenues))
-print("Sum    : $" + str(sum(revenues)))
-print("Mean   : $" + str(round(sum(revenues)/len(revenues), 2)))
-print("Min    : $" + str(min(revenues)))
-print("Max    : $" + str(max(revenues)))
-sorted_rev = sorted(revenues)
-print("Median : $" + str(sorted_rev[len(sorted_rev)//2]))`
+            "text": "A cloned voice of the CFO requests a payment",
+            "category": "Impersonation"
           },
-          { type: 'markdown', content: '<strong>Exercise 2:</strong> GROUP BY — Python equivalent of SQL GROUP BY.' },
           {
-            type: 'code',
-            code: `# Group by region
-by_region = {}
-for r in sales:
-    reg = r['region']
-    if reg not in by_region:
-        by_region[reg] = {'total_rev': 0, 'total_qty': 0, 'count': 0}
-    by_region[reg]['total_rev'] += r['revenue']
-    by_region[reg]['total_qty'] += r['qty']
-    by_region[reg]['count'] += 1
-
-print("=== Sales by Region ===")
-for region in sorted(by_region):
-    m = by_region[region]
-    print(region, "| Orders:", m['count'], "| Qty:", m['total_qty'], "| Revenue: $" + str(m['total_rev']))`
+            "text": "A fake image is spread on purpose to move a stock price",
+            "category": "Disinformation"
+          },
+          {
+            "text": "AI scrapes job ads and profiles to map the target's tech stack",
+            "category": "Reconnaissance"
+          },
+          {
+            "text": "Malware is rewritten so every copy has a different signature",
+            "category": "Obfuscation"
+          },
+          {
+            "text": "An AI tool finds a vulnerable service and writes a working exploit",
+            "category": "Automated attack generation"
+          }
+        ]
+      },
+      {
+        "type": "click-match",
+        "id": "ch6-lab-defenses",
+        "title": "🛡️ Pick the Defense",
+        "instructions": "Match each threat to the defense that best counters it.",
+        "categories": [
+          "Out-of-band verification",
+          "Phishing-resistant MFA",
+          "Adversarial training",
+          "Reduce public exposure"
+        ],
+        "items": [
+          {
+            "text": "Deepfake video call asking for a transfer",
+            "category": "Out-of-band verification"
+          },
+          {
+            "text": "Perfectly written credential-phishing emails",
+            "category": "Phishing-resistant MFA"
+          },
+          {
+            "text": "GAN-generated malware that evades the AI detector",
+            "category": "Adversarial training"
+          },
+          {
+            "text": "AI-driven reconnaissance from social media and job posts",
+            "category": "Reduce public exposure"
           }
         ]
       }
     ]
   },
-
-  // ---- CHAPTER 7 ----
-  ch7: {
-    notebook: { filename: 'ch7_visualization_lab.ipynb', title: 'Ch 7 — Data Visualization' },
-    activities: [
+  "ch7": {
+    "notebook": null,
+    "activities": [
       {
-        type: 'click-match',
-        id: 'ch7-lab-match',
-        title: '📊 Pick the Right Chart',
-        instructions: 'Click a card to select it, then click the correct chart type zone.',
-        categories: ['Line Chart', 'Bar Chart', 'Scatter Plot', 'Pie Chart', 'Histogram', 'Heat Map', 'Waterfall Chart', 'Box Plot'],
-        items: [
-          { text: 'Monthly website traffic over 2 years', category: 'Line Chart' },
-          { text: 'Revenue breakdown by product category', category: 'Bar Chart' },
-          { text: 'Relationship between advertising spend and sales', category: 'Scatter Plot' },
-          { text: 'Market share of top 4 competitors (totals 100%)', category: 'Pie Chart' },
-          { text: 'Distribution of customer age across the dataset', category: 'Histogram' },
-          { text: 'Which cells in a correlation matrix are most related', category: 'Heat Map' },
-          { text: 'How gross profit becomes net profit step-by-step', category: 'Waterfall Chart' },
-          { text: 'Comparing score distributions across 3 student groups', category: 'Box Plot' }
-        ]
-      },
-      {
-        type: 'fill-blank',
-        id: 'ch7-lab-fill',
-        title: '✏️ Dashboard & Report Vocabulary',
-        instructions: 'Fill in the correct term for each visualization concept.',
-        questions: [
-          { prompt: 'A visual blueprint of a dashboard layout created before development is called a _____ or mockup.', answer: 'wireframe' },
-          { prompt: 'Clicking from annual totals down to monthly data is called _____ down.', answer: 'drill' },
-          { prompt: 'A report created on-demand to answer a specific one-time question is an _____ report.', answer: 'ad hoc' },
-          { prompt: 'A real-time, interactive display of key metrics for at-a-glance monitoring is called a _____.', answer: 'dashboard' },
-          { prompt: 'The process of delivering a report to subscribers automatically on a schedule is called _____.', answer: 'subscription' },
-          { prompt: 'Reports generated on a fixed schedule (daily, weekly) are called _____ reports.', answer: 'recurring' }
-        ]
-      },
-      {
-        type: 'code-lab',
-        id: 'ch7-lab-code',
-        title: '🐍 Python: Chart Logic Without Libraries',
-        instructions: 'Understand chart construction logic using plain Python text output.',
-        objectives: [
-          'Build an ASCII bar chart and relate bar length to scaled numeric values.',
-          'Map (x, y) pairs onto a text grid like a scatter plot.',
+        "type": "click-match",
+        "id": "ch7-lab-usecases",
+        "title": "🎯 Match the Task to the AI Use Case",
+        "instructions": "Match each task to its AI use case.",
+        "categories": [
+          "Signature matching",
+          "Anomaly detection",
+          "Code quality and linting",
+          "Fraud detection",
+          "Translation and summarization"
         ],
-        cells: [
-          { type: 'markdown', content: '<strong>Exercise 1:</strong> ASCII bar chart — understand what BI tools do under the hood.' },
+        "items": [
           {
-            type: 'code',
-            code: `data = {
-    'Q1 2024': 125000,
-    'Q2 2024': 148000,
-    'Q3 2024': 132000,
-    'Q4 2024': 198000,
-}
-
-max_val  = max(data.values())
-bar_width = 40
-
-print("=== Quarterly Revenue ===")
-print()
-for label, value in data.items():
-    bar_len = int((value / max_val) * bar_width)
-    bar = '#' * bar_len
-    print(label, "|", bar.ljust(bar_width), "$" + str(value))`
+            "text": "Generate a YARA rule for a known malware family",
+            "category": "Signature matching"
           },
-          { type: 'markdown', content: '<strong>Exercise 2:</strong> ASCII scatter plot — understanding coordinate mapping.' },
           {
-            type: 'code',
-            code: `ad_spend = [10, 20, 15, 30, 25, 40, 35, 50, 45, 60]
-revenue  = [50, 90, 70, 130, 110, 180, 160, 210, 195, 260]
-
-width, height = 40, 12
-x_min, x_max = min(ad_spend), max(ad_spend)
-y_min, y_max = min(revenue),  max(revenue)
-
-grid = [[' '] * width for _ in range(height)]
-for x, y in zip(ad_spend, revenue):
-    col = int((x - x_min) / (x_max - x_min) * (width - 1))
-    row = height - 1 - int((y - y_min) / (y_max - y_min) * (height - 1))
-    grid[row][col] = 'o'
-
-print("Revenue ^")
-for i, row in enumerate(grid):
-    y_label = int(y_max - (i / (height-1)) * (y_max - y_min))
-    print(str(y_label).rjust(5), "|" + "".join(row))
-print("      +" + "-"*width)
-print("      Ad Spend ->")`
+            "text": "Flag a user downloading 50x their normal data volume",
+            "category": "Anomaly detection"
+          },
+          {
+            "text": "Find a hard-coded API key in a pull request",
+            "category": "Code quality and linting"
+          },
+          {
+            "text": "Score card payments for unusual spending behavior",
+            "category": "Fraud detection"
+          },
+          {
+            "text": "Turn a 40-page foreign-language threat report into a one-page brief",
+            "category": "Translation and summarization"
           }
+        ]
+      },
+      {
+        "type": "click-order",
+        "id": "ch7-lab-pipeline",
+        "title": "🧠 Order a Secure CI/CD Pipeline",
+        "instructions": "Put the pipeline steps in a sensible order.",
+        "items": [
+          "Commit code",
+          "Code scanning",
+          "Software composition analysis",
+          "Unit and regression tests",
+          "Model testing",
+          "Automated deployment",
+          "Monitor and roll back if checks fail"
+        ],
+        "answer": [
+          "Commit code",
+          "Code scanning",
+          "Software composition analysis",
+          "Unit and regression tests",
+          "Model testing",
+          "Automated deployment",
+          "Monitor and roll back if checks fail"
         ]
       }
     ]
   },
-
-  // ---- CHAPTER 8 ----
-  ch8: {
-    notebook: { filename: 'ch8_governance_lab.ipynb', title: 'Ch 8 — Data Governance' },
-    activities: [
+  "ch8": {
+    "notebook": null,
+    "activities": [
       {
-        type: 'click-match',
-        id: 'ch8-lab-match',
-        title: '🔒 Governance Roles & Responsibilities',
-        instructions: 'Click a card to select it, then click the correct governance role zone.',
-        categories: ['Data Steward', 'Data Owner', 'Data Custodian', 'Compliance Officer'],
-        items: [
-          { text: 'Leads data quality, privacy, and regulatory compliance initiatives', category: 'Data Steward' },
-          { text: 'Accountable for who can access a dataset and how it may be used', category: 'Data Owner' },
-          { text: 'Manages the physical storage, backups, and security of data systems', category: 'Data Custodian' },
-          { text: 'Ensures the organisation meets GDPR, HIPAA, and other regulations', category: 'Compliance Officer' },
-          { text: 'Approves release of a sensitive dataset to an external partner', category: 'Data Owner' },
-          { text: 'Defines and enforces data quality standards and business rules', category: 'Data Steward' }
-        ]
-      },
-      {
-        type: 'fill-blank',
-        id: 'ch8-lab-fill',
-        title: '✏️ Data Governance Vocabulary',
-        instructions: 'Fill in the correct governance term.',
-        questions: [
-          { prompt: 'Any data that could identify a specific individual (name, SSN, email) is called _____.', answer: 'PII' },
-          { prompt: 'Replacing real PII with realistic fictitious values for dev/test use is called data _____.', answer: 'masking' },
-          { prompt: 'Assigning access permissions to roles rather than individual users is called _____ access control.', answer: 'role-based' },
-          { prompt: 'The process of creating a single authoritative "golden record" for key business entities is _____.', answer: 'MDM' },
-          { prompt: 'The EU regulation that governs personal data collection and processing is _____.', answer: 'GDPR' },
-          { prompt: 'Data sensitivity levels from least to most sensitive: Public - Internal - Confidential - _____.', answer: 'Restricted' }
-        ]
-      },
-      {
-        type: 'code-lab',
-        id: 'ch8-lab-code',
-        title: '🐍 Python: Governance in Practice',
-        instructions: 'Simulate PII detection, data masking, and a governance audit.',
-        objectives: [
-          'Detect likely PII fields using pattern checks on sample records.',
-          'Mask names, emails, and SSN fragments for safer non-production use.',
-          'Run a simple completeness and validity audit with rule checks.',
+        "type": "click-match",
+        "id": "ch8-lab-roles",
+        "title": "🎯 Who Does What?",
+        "instructions": "Match each responsibility to the AI role.",
+        "categories": [
+          "Data engineer",
+          "MLOps engineer",
+          "AI security architect",
+          "AI risk analyst",
+          "AI auditor"
         ],
-        cells: [
-          { type: 'markdown', content: '<strong>Exercise 1:</strong> Detect PII fields in a dataset.' },
+        "items": [
           {
-            type: 'code',
-            code: `import re
-
-employees = [
-    {'emp_id': 'E001', 'name': 'Alice Johnson', 'email': 'alice.j@company.com',
-     'ssn': '123-45-6789', 'dept': 'Engineering', 'salary': 85000},
-    {'emp_id': 'E002', 'name': 'Bob Smith',     'email': 'bob.s@company.com',
-     'ssn': '987-65-4321', 'dept': 'Marketing',   'salary': 72000},
-]
-
-PII_PATTERNS = {
-    'email': r'[a-zA-Z0-9._%+\-]+@[a-zA-Z0-9.\-]+\.[a-zA-Z]{2,}',
-    'ssn':   r'\d{3}-\d{2}-\d{4}',
-    'name':  r'^[A-Z][a-z]+ [A-Z][a-z]+$',
-}
-
-print("=== PII Field Detection ===")
-sample = employees[0]
-for field, value in sample.items():
-    detected = []
-    for pii_type, pattern in PII_PATTERNS.items():
-        if re.match(pattern, str(value)):
-            detected.append(pii_type)
-    status = 'PII: ' + ', '.join(detected) if detected else 'Safe'
-    print(field.ljust(12), ":", str(value).ljust(30), status)`
+            "text": "Builds the pipelines that collect and clean training data",
+            "category": "Data engineer"
           },
-          { type: 'markdown', content: '<strong>Exercise 2:</strong> Apply data masking to protect PII.' },
           {
-            type: 'code',
-            code: `def mask_name(name):
-    parts = name.split()
-    return parts[0][0] + '***' + ' ' + parts[-1][0] + '***'
-
-def mask_email(email):
-    local, domain = email.split('@')
-    return local[0] + '***@' + domain
-
-def mask_ssn(ssn):
-    return 'XXX-XX-' + ssn[-4:]
-
-def mask_record(record):
-    masked = dict(record)
-    if 'name'  in masked: masked['name']  = mask_name(masked['name'])
-    if 'email' in masked: masked['email'] = mask_email(masked['email'])
-    if 'ssn'   in masked: masked['ssn']   = mask_ssn(masked['ssn'])
-    return masked
-
-print("=== Before Masking ===")
-for emp in employees:
-    print(emp)
-
-print()
-print("=== After Masking (safe for dev/test) ===")
-for emp in employees:
-    print(mask_record(emp))`
+            "text": "Automates model training, testing, deployment and monitoring",
+            "category": "MLOps engineer"
           },
-          { type: 'markdown', content: '<strong>Exercise 3:</strong> Data governance audit — completeness and validity.' },
           {
-            type: 'code',
-            code: `def audit_dataset(records, rules):
-    total = len(records)
-    report = {}
-    for field, validator in rules.items():
-        missing = sum(1 for r in records if r.get(field) is None or r.get(field) == '')
-        invalid = sum(1 for r in records if r.get(field) is not None and not validator(r[field]))
-        values  = [r.get(field) for r in records if r.get(field) is not None]
-        unique  = len(set(str(v) for v in values))
-        report[field] = {
-            'total': total,
-            'missing': missing,
-            'invalid': invalid,
-            'unique_values': unique,
-            'completeness': str(round((total-missing)/total*100, 1)) + '%'
-        }
-    return report
-
-rules = {
-    'emp_id': lambda v: bool(re.match(r'^E\d{3}$', str(v))),
-    'email':  lambda v: bool(re.match(r'.+@.+\..+', str(v))),
-    'salary': lambda v: isinstance(v, (int, float)) and 20000 <= v <= 500000,
-    'dept':   lambda v: v in ['Engineering','Marketing','Finance','HR','Sales'],
-}
-
-audit = audit_dataset(employees, rules)
-print("=== Data Governance Audit Report ===")
-for field, metrics in audit.items():
-    print()
-    print("  Field:", field)
-    for k, v in metrics.items():
-        print("   ", k.ljust(20), ":", v)`
+            "text": "Designs guardrails, access and encryption for the AI platform",
+            "category": "AI security architect"
+          },
+          {
+            "text": "Assesses and tracks the risks of each new AI use case",
+            "category": "AI risk analyst"
+          },
+          {
+            "text": "Independently checks compliance with policy and regulation",
+            "category": "AI auditor"
+          }
+        ]
+      },
+      {
+        "type": "click-match",
+        "id": "ch8-lab-nist",
+        "title": "🧠 NIST AI RMF Functions",
+        "instructions": "Match each activity to the AI RMF function.",
+        "categories": [
+          "Govern",
+          "Map",
+          "Measure",
+          "Manage"
+        ],
+        "items": [
+          {
+            "text": "Assign accountability and publish AI policies",
+            "category": "Govern"
+          },
+          {
+            "text": "Describe the system's context, users and potential harms",
+            "category": "Map"
+          },
+          {
+            "text": "Test and track bias and accuracy metrics",
+            "category": "Measure"
+          },
+          {
+            "text": "Prioritize risks and apply treatments",
+            "category": "Manage"
           }
         ]
       }
