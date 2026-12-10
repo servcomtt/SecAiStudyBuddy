@@ -37,7 +37,10 @@ const { Readable } = require('stream');
 const {
   RateLimiter, securityHeaders, inputSanitizer, bodySizeLimit,
   validatePassword, validateEmail, securityLog, AccountLockout,
-  csrfHeaderCheck,
+  csrfHeaderCheck, requestContext, createCorsOriginHandler,
+  isProduction,
+  warnOnInsecureConfig,
+  secretsEqual,
 } = require('./middleware/security');
 
 // ── Database abstraction ──────────────────────────────────────────────────────
@@ -145,8 +148,20 @@ const _qimportUpload = multer({
   },
 });
 
-if (JWT_SECRET     === 'dev-secret-CHANGE-IN-PRODUCTION')  console.warn('[WARN] Using default JWT_SECRET. Set JWT_SECRET env var before production use.');
-if (WEBHOOK_SECRET === 'dev-webhook-secret-CHANGE-ME')     console.warn('[WARN] Using default WEBHOOK_SECRET. Set WEBHOOK_SECRET env var before production use.');
+warnOnInsecureConfig('lms', [
+  { name: 'JWT_SECRET', value: JWT_SECRET, disallowedValues: ['dev-secret-CHANGE-IN-PRODUCTION'] },
+  { name: 'WEBHOOK_SECRET', value: WEBHOOK_SECRET, disallowedValues: ['dev-webhook-secret-CHANGE-ME'] },
+  { name: 'LMS_API_KEY', value: LMS_API_KEY, disallowedValues: ['dev-lms-api-key-CHANGE-ME'] },
+]);
+
+if (JWT_SECRET === 'dev-secret-CHANGE-IN-PRODUCTION') {
+  if (isProduction()) { console.error('[FATAL] JWT_SECRET must be set in production.'); process.exit(1); }
+  console.warn('[WARN] Using default JWT_SECRET. Set JWT_SECRET env var before production use.');
+}
+if (WEBHOOK_SECRET === 'dev-webhook-secret-CHANGE-ME') {
+  if (isProduction()) { console.error('[FATAL] WEBHOOK_SECRET must be set in production.'); process.exit(1); }
+  console.warn('[WARN] Using default WEBHOOK_SECRET. Set WEBHOOK_SECRET env var before production use.');
+}
 
 // ── Express app ───────────────────────────────────────────────────────────────
 
@@ -154,19 +169,19 @@ const app = express();
 
 // ── OWASP A05: Security Misconfiguration — disable fingerprinting ────────────
 app.disable('x-powered-by');
-app.set('trust proxy', 1);  // trust first proxy for rate-limit IP
+// Only trust X-Forwarded-For when a reverse proxy is actually in front of this
+// process. Trusting it unconditionally let any direct client set the header and
+// hand itself a fresh rate-limit and lockout bucket on every request.
+// Set TRUST_PROXY to the hop count (or "true") when deploying behind a proxy.
+const TRUST_PROXY = process.env.TRUST_PROXY || '';
+if (TRUST_PROXY) {
+  app.set('trust proxy', /^\d+$/.test(TRUST_PROXY) ? parseInt(TRUST_PROXY, 10) : TRUST_PROXY);
+} else {
+  app.set('trust proxy', false);
+}
 
 // Request correlation (supports inbound X-Request-ID from gateways / Next.js)
-app.use((req, res, next) => {
-  const fromHeader = req.headers['x-request-id'];
-  const id =
-    typeof fromHeader === 'string' && /^[\w-]{8,128}$/.test(fromHeader.trim())
-      ? fromHeader.trim()
-      : uuidv4();
-  req.requestId = id;
-  res.setHeader('X-Request-ID', id);
-  next();
-});
+app.use(requestContext());
 
 // ── OWASP A05/A02: Security Headers ─────────────────────────────────────────
 app.use(securityHeaders());
@@ -184,11 +199,13 @@ app.use('/api/auth/register', authLimiter.middleware());
 const accountLockout = new AccountLockout({ maxAttempts: 5, lockoutMinutes: 15 });
 
 // ── OWASP A01: CORS — strict origin ────────────────────────────────────────
+// CORS_ORIGIN may be a comma-separated list; a rejected origin is logged
+// rather than failing silently.
 app.use(cors({
-  origin: CORS_ORIGIN,
+  origin: createCorsOriginHandler(CORS_ORIGIN),
   credentials: true,
   methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
-  allowedHeaders: ['Content-Type', 'Authorization', 'X-Requested-With', 'X-CSRF-Token'],
+  allowedHeaders: ['Content-Type', 'Authorization', 'X-Requested-With', 'X-CSRF-Token', 'X-Request-Id'],
   maxAge: 600,  // cache preflight for 10 min
 }));
 
@@ -1109,7 +1126,7 @@ app.get('/health', (_req, res) => {
 app.post('/api/labs/webhook/complete', asyncHandler(async (req, res) => {
   // ── Authenticate the orchestrator ─────────────────────────────────────────
   const incoming = req.headers['x-webhook-secret'];
-  if (!incoming || incoming !== WEBHOOK_SECRET) {
+  if (!secretsEqual(incoming, WEBHOOK_SECRET)) {
     return res.status(401).json({ error: 'Invalid or missing webhook secret.' });
   }
 
@@ -1211,19 +1228,38 @@ app.post(
     );
 
     // Forward to importer microservice asynchronously
-    const importerAvailable = !!process.env.IMPORTER_URL;
+    // The importer only accepts authenticated calls, so without the shared
+    // secret the integration is reported as unavailable rather than attempted.
+    const importerAvailable = !!process.env.IMPORTER_URL && !!LMS_API_KEY;
+    if (process.env.IMPORTER_URL && !LMS_API_KEY) {
+      securityLog('QUESTION_IMPORT_DISABLED', {
+        requestId: req.requestId,
+        reason: 'LMS_API_KEY is not configured.',
+        path: req.path,
+      });
+    }
     if (importerAvailable) {
       // Fire-and-forget — importer POSTs results back via /api/admin/question-imports/:id/results
-      const FormData = require('form-data');
+      //
+      // Built-in FormData rather than the form-data package: the latter is a Node
+      // stream, and handing it to fetch() as a body sent a truncated request that
+      // the importer's multer rejected. The built-in also escapes the filename
+      // itself, so the attacker-controlled req.file.originalname can no longer
+      // inject CRLF into the multipart headers (GHSA-hmw2-7cc7-3qxx).
       const form = new FormData();
-      form.append('file', fs.createReadStream(req.file.path), { filename: req.file.originalname, contentType: mime });
+      form.append('file', await fs.openAsBlob(req.file.path, { type: mime }), req.file.originalname);
       form.append('job_id', jobId);
       form.append('parsing_mode', parsing_mode || 'auto');
 
       const fetchFn = globalThis.fetch || require('node-fetch');
       fetchFn(`${IMPORTER_URL}/parse`, {
         method  : 'POST',
-        headers : form.getHeaders ? form.getHeaders() : {},
+        // Content-Type (with boundary) is set by fetch from the FormData body.
+        headers : {
+          // /parse is guarded by the same shared secret the importer uses when
+          // calling back into /api/admin/question-imports/:id/results.
+          Authorization: `Bearer ${LMS_API_KEY}`,
+        },
         body    : form,
       }).catch(err => console.error('[QImport] Failed to reach importer service:', err.message));
     }
@@ -1250,9 +1286,26 @@ app.get('/api/admin/question-imports/:id', adminRequired, asyncHandler(async (re
  * Protected by LMS_API_KEY (Bearer token) instead of user JWT.
  */
 app.post('/api/admin/question-imports/:id/results', asyncHandler(async (req, res) => {
-  // Validate service-to-service auth
+  // Validate service-to-service auth. Fails closed: an unset LMS_API_KEY used
+  // to skip the comparison entirely, leaving this route open to anyone.
+  if (!LMS_API_KEY) {
+    securityLog('QUESTION_IMPORT_CALLBACK_REJECTED', {
+      requestId: req.requestId,
+      reason: 'LMS_API_KEY is not configured.',
+      path: req.path,
+      ip: req.ip,
+    });
+    return res.status(503).json({ error: 'Question importer integration is not configured.' });
+  }
+
   const incoming = (req.headers.authorization || '').replace(/^Bearer\s+/i, '');
-  if (LMS_API_KEY && incoming !== LMS_API_KEY) {
+  if (!secretsEqual(incoming, LMS_API_KEY)) {
+    securityLog('QUESTION_IMPORT_CALLBACK_REJECTED', {
+      requestId: req.requestId,
+      reason: 'Invalid service API key.',
+      path: req.path,
+      ip: req.ip,
+    });
     return res.status(401).json({ error: 'Invalid service API key.' });
   }
 

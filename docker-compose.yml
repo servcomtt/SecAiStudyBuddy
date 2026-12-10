@@ -17,8 +17,6 @@
 #   All env vars below fall back to safe dev defaults when the .env is absent.
 ##############################################################################
 
-version: '3.9'
-
 # ── Shared network ────────────────────────────────────────────────────────────
 networks:
   studybuddy:
@@ -38,10 +36,13 @@ services:
     build:
       context: .
       dockerfile: Dockerfile.lms
-    container_name: studybuddy-lms
+      # Dockerfile.lms is multi-stage; `preview` is the self-contained runtime
+      # stage. Use docker-compose.dev.yml (target: dev) for live-reload work.
+      target: preview
+    container_name: secai-lms
     restart: unless-stopped
     ports:
-      - "${LMS_PORT:-3001}:3001"
+      - "${LMS_PORT:-3112}:3001"
     environment:
       PORT:               3001
       JWT_SECRET:         ${JWT_SECRET:-dev-secret-CHANGE-IN-PRODUCTION}
@@ -56,6 +57,12 @@ services:
       DB_PATH:            /app/db/studybuddy.db
       CERT_PREFIX:        ${CERT_PREFIX:-SB}
       QIMPORT_DIR:        /app/uploads/question-imports
+      # 127.0.0.1 inside a container is the container itself. Ollama runs on the
+      # host, so the proxy must go through host.docker.internal or /sb-ollama 502s.
+      OLLAMA_BASE_URL:    ${OLLAMA_BASE_URL:-http://host.docker.internal:11434}
+    extra_hosts:
+      # Required on Linux hosts; built in on Docker Desktop.
+      - "host.docker.internal:host-gateway"
     volumes:
       - lms-db:/app/db                        # persist SQLite across restarts
       - qimport-results:/app/uploads/question-imports  # extracted images accessible by LMS
@@ -80,10 +87,12 @@ services:
     build:
       context: ./lab-orchestrator
       dockerfile: Dockerfile
-    container_name: studybuddy-lab-orchestrator
+    container_name: secai-lab-orchestrator
     restart: unless-stopped
     ports:
-      - "${ORCH_PORT:-3002}:3002"
+      # Internal service: reachable from the LMS over the compose network.
+      # Bound to the loopback interface so it is not published to the LAN.
+      - "127.0.0.1:${ORCH_PORT:-3214}:3002"
     environment:
       PORT:            3002
       LMS_URL:         http://lms:3001
@@ -96,10 +105,12 @@ services:
     volumes:
       # Docker socket — required for the orchestrator to manage lab containers
       - /var/run/docker.sock:/var/run/docker.sock
-    # The orchestrator container needs access to the Docker socket group.
-    # On most Linux hosts the Docker socket group GID is 999; adjust if different.
+    # The orchestrator needs the Docker socket's group. 999 is the usual GID on
+    # Linux hosts — check with `stat -c '%g' /var/run/docker.sock` and adjust.
+    # On Docker Desktop (Windows/macOS) the socket is proxied and this GID does
+    # not apply; if the orchestrator reports EACCES, that is the cause.
     group_add:
-      - "999"
+      - "${DOCKER_GID:-999}"
     networks:
       - studybuddy
     healthcheck:
@@ -118,20 +129,22 @@ services:
     build:
       context: ./question-importer
       dockerfile: Dockerfile
-    container_name: studybuddy-question-importer
+    container_name: secai-question-importer
     restart: unless-stopped
     ports:
-      - "${IMPORTER_PORT:-3003}:3003"
+      # Internal service: reachable from the LMS over the compose network.
+      # Bound to the loopback interface so it is not published to the LAN.
+      - "127.0.0.1:${IMPORTER_PORT:-3215}:3003"
     environment:
       IMPORTER_PORT:  3003
       LMS_URL:        http://lms:3001
       LMS_API_KEY:    ${LMS_API_KEY:-dev-lms-api-key-CHANGE-ME}
       UPLOAD_DIR:     /tmp/qimport-uploads
-      RESULTS_DIR:    /app/results
+      RESULTS_DIR:    /tmp/qimport-results
       MAX_FILE_MB:    ${MAX_FILE_MB:-50}
     volumes:
       - qimport-uploads:/tmp/qimport-uploads
-      - qimport-results:/app/results
+      - qimport-results:/tmp/qimport-results
     networks:
       - studybuddy
     healthcheck:

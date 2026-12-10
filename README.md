@@ -85,16 +85,51 @@ Backup and rollout notes: [docs/WEBAPP_MIGRATION_BACKUP_PLAN.md](docs/WEBAPP_MIG
 ├── scripts/                # check-question-sync.js; optional Python extract/rollback helpers
 ├── tests/                  # Node.js test suite
 ├── docs/                   # Design docs & templates
-└── docker-compose.yml      # Full-stack Docker setup
+├── docker-compose.yml      # Full-stack Docker setup
+└── docker-compose.dev.yml  # Single-container local testing & preview
 ```
 
-## Docker (full stack)
+## Docker
+
+### Local testing & preview (recommended)
+
+One container — the Express API plus the study SPA — with live reload. It skips
+the lab orchestrator (needs the Docker socket) and the question importer (its
+image compiles `canvas` + `tesseract`, several minutes), so it is up in seconds.
+
+```bash
+docker compose -f docker-compose.dev.yml up --build
+```
+
+Then open <http://localhost:3001>.
+
+| Task | Command |
+| --- | --- |
+| Start in background | `docker compose -f docker-compose.dev.yml up -d` |
+| Tail logs | `docker compose -f docker-compose.dev.yml logs -f` |
+| Run the test suite | `docker compose -f docker-compose.dev.yml run --rm lms npm test` |
+| Shell inside | `docker compose -f docker-compose.dev.yml exec lms bash` |
+| Stop | `docker compose -f docker-compose.dev.yml down` |
+| Stop and wipe the DB | `docker compose -f docker-compose.dev.yml down -v` |
+
+`server.js`, `middleware/`, `content/`, `scripts/` and `tests/` are bind-mounted,
+so edits reload without a rebuild. Rebuild only when dependencies change.
+
+Use a different host port if 3001 is taken: `LMS_PORT=3011 docker compose -f docker-compose.dev.yml up -d`.
+
+Running the tests in the container is also the fastest way around a host
+`NODE_MODULE_VERSION` mismatch — see the troubleshooting note above — because
+`better-sqlite3` is compiled against the image's Node, not yours.
+
+### Full stack
 
 ```bash
 docker compose up --build
 ```
 
 Starts the LMS server, lab orchestrator, and question importer on ports 3001–3003.
+`Dockerfile.lms` is multi-stage: `--target dev` for live reload, `--target preview`
+for the self-contained runtime image the full stack uses.
 
 ## Testing
 

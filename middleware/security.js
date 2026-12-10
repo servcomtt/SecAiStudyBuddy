@@ -1,20 +1,90 @@
 'use strict';
 
+const { randomUUID, timingSafeEqual } = require('crypto');
+
 /**
  * OWASP Security Middleware for Study Buddy API
  *
  * Covers:
- *   A01:2021 – Broken Access Control     (CORS, auth checks)
- *   A02:2021 – Cryptographic Failures    (secure headers, HSTS)
- *   A03:2021 – Injection                 (input sanitization)
- *   A04:2021 – Insecure Design           (rate limiting)
- *   A05:2021 – Security Misconfiguration (helmet, disable x-powered-by)
- *   A06:2021 – Vulnerable Components     (handled in package.json)
- *   A07:2021 – Auth Failures             (brute-force protection, password policy)
- *   A08:2021 – Software/Data Integrity   (CSRF token headers)
- *   A09:2021 – Logging & Monitoring      (security event logger)
- *   A10:2021 – SSRF                      (URL validation)
+ *   A01:2025 – Broken Access Control         (CORS, auth checks)
+ *   A02:2025 – Security Misconfiguration     (secure headers, disable x-powered-by)
+ *   A03:2025 – Software Supply Chain Failures (tracked via SBOM/docs)
+ *   A04:2025 – Cryptographic Failures        (HSTS, secret hygiene)
+ *   A05:2025 – Injection                     (input sanitization)
+ *   A07:2025 – Identification/Auth Failures (brute-force protection, password policy)
+ *   A09:2025 – Security Logging & Monitoring (security event logger)
+ *   A10:2025 – SSRF                          (service callback restrictions)
  */
+
+function isProduction() {
+  // Trimmed: a stray space in NODE_ENV must not silently disable the
+  // production guards that refuse to start on a default secret.
+  return String(process.env.NODE_ENV || '')
+    .replace(/[\s\u200B-\u200D\u2060\uFEFF\u180E]/g, '')
+    .toLowerCase() === 'production';
+}
+
+function requestContext() {
+  return (req, res, next) => {
+    const incoming = typeof req.headers['x-request-id'] === 'string'
+      ? req.headers['x-request-id'].trim()
+      : '';
+    const requestId = incoming && incoming.length <= 128 ? incoming : randomUUID();
+    req.requestId = requestId;
+    res.set('X-Request-Id', requestId);
+    next();
+  };
+}
+
+function parseAllowedOrigins(rawOrigins, fallback = 'http://localhost:3000,http://localhost:3001') {
+  const source = typeof rawOrigins === 'string' && rawOrigins.trim()
+    ? rawOrigins
+    : fallback;
+
+  return [...new Set(
+    String(source)
+      .split(',')
+      .map(value => value.trim())
+      .filter(Boolean)
+  )];
+}
+
+function createCorsOriginHandler(rawOrigins, fallback = 'http://localhost:3000,http://localhost:3001') {
+  const allowedOrigins = parseAllowedOrigins(rawOrigins, fallback);
+  const allowAll = allowedOrigins.includes('*');
+
+  if (allowAll && isProduction()) {
+    console.error('[SECURITY] CORS allows all origins in production — set CORS_ORIGIN to specific domains');
+  }
+
+  return (origin, callback) => {
+    if (!origin || allowAll || allowedOrigins.includes(origin)) {
+      return callback(null, true);
+    }
+
+    securityLog('CORS_REJECTED', { origin });
+    return callback(new Error('Not allowed by CORS'));
+  };
+}
+
+function warnOnInsecureConfig(serviceName, checks = []) {
+  const insecure = checks.filter((check) => {
+    const value = typeof check.value === 'string' ? check.value.trim() : check.value;
+    if (check.required && !value) return true;
+    return (check.disallowedValues || []).includes(value);
+  });
+
+  if (!insecure.length) return;
+
+  const label = insecure.map((check) => check.name).join(', ');
+  const message = `[WARN] ${serviceName}: insecure configuration detected for ${label}.`;
+
+  if (isProduction()) {
+    console.error(message);
+  } else {
+    console.warn(message);
+  }
+}
 
 // ── Rate Limiter (in-memory, suitable for single-instance) ───────────────────
 
@@ -86,22 +156,29 @@ function securityHeaders() {
     // Permissions policy — disable dangerous APIs
     res.set('Permissions-Policy', 'camera=(), microphone=(), geolocation=(), payment=()');
 
+    // Isolate the browsing context from cross-origin popups. Safe for this SPA.
+    res.set('Cross-Origin-Opener-Policy', 'same-origin');
+
     // Content Security Policy
+    // index.html uses inline <script> blocks and onclick handlers. CSP3 ignores
+    // 'unsafe-inline' once a nonce is present, which would freeze the UI. Emit a
+    // nonce only after those scripts are extracted to external files.
     res.set('Content-Security-Policy', [
       "default-src 'self'",
-      "script-src 'self' 'unsafe-inline'",  // SPA needs inline scripts
-      "style-src 'self' 'unsafe-inline'",   // SPA inline styles
+      "script-src 'self' 'unsafe-inline'",
+      "style-src 'self' 'unsafe-inline'",
       "img-src 'self' data: blob:",
       "font-src 'self'",
-      "connect-src 'self'",
+      "connect-src 'self' http://localhost:3002 http://127.0.0.1:3002",
       "frame-ancestors 'none'",
       "base-uri 'self'",
       "form-action 'self'",
       "object-src 'none'",
+      "upgrade-insecure-requests",
     ].join('; '));
 
     // HSTS — force HTTPS (only in production)
-    if (process.env.NODE_ENV === 'production') {
+    if (isProduction()) {
       res.set('Strict-Transport-Security', 'max-age=31536000; includeSubDomains; preload');
     }
 
@@ -122,19 +199,15 @@ const DANGEROUS_PATTERNS = [
   /vbscript:/i,
 ];
 
-function sanitizeString(str) {
-  if (typeof str !== 'string') return str;
-  // Replace HTML entities for angle brackets
-  return str.replace(/</g, '&lt;').replace(/>/g, '&gt;');
-}
-
 function deepSanitize(obj) {
-  if (typeof obj === 'string') return sanitizeString(obj);
+  // Do not HTML-encode request bodies. Encoding here mutated passwords that
+  // contain '<' and quiz text that contains markup, while XSS still has to be
+  // handled at render time. Prototype-pollution keys are dropped.
+  if (typeof obj === 'string') return obj;
   if (Array.isArray(obj)) return obj.map(deepSanitize);
   if (obj && typeof obj === 'object') {
     const clean = {};
     for (const [k, v] of Object.entries(obj)) {
-      // Block prototype pollution
       if (k === '__proto__' || k === 'constructor' || k === 'prototype') continue;
       clean[k] = deepSanitize(v);
     }
@@ -145,10 +218,6 @@ function deepSanitize(obj) {
 
 function inputSanitizer() {
   return (req, res, next) => {
-    // Ollama proxy forwards raw JSON to the local model; do not escape < > in prompts.
-    if (req.path && String(req.path).startsWith('/sb-ollama/')) {
-      return next();
-    }
     if (req.body && typeof req.body === 'object') {
       req.body = deepSanitize(req.body);
     }
@@ -161,14 +230,29 @@ function inputSanitizer() {
 
 // ── Request Size Limiter (OWASP A04) ─────────────────────────────────────────
 
-function bodySizeLimit(maxBytes = 1024 * 1024) {  // 1 MB default
+function bodySizeLimit(maxBytes = 1024 * 1024) {  // 1 MB default for JSON
   return (req, res, next) => {
+    const contentType = String(req.headers['content-type'] || '');
+    // Multipart uploads have their own multer fileSize cap (50 MB on import).
+    // Applying the JSON 1 MB cap here rejected legitimate question-import files.
+    if (contentType.toLowerCase().includes('multipart/form-data')) return next();
     const contentLength = parseInt(req.headers['content-length'] || '0', 10);
     if (contentLength > maxBytes) {
       return res.status(413).json({ error: 'Request body too large.' });
     }
     next();
   };
+}
+
+function secretsEqual(a, b) {
+  const left = Buffer.from(String(a ?? ''), 'utf8');
+  const right = Buffer.from(String(b ?? ''), 'utf8');
+  if (left.length === 0 || right.length === 0) return false;
+  if (left.length !== right.length) {
+    timingSafeEqual(left, Buffer.alloc(left.length));
+    return false;
+  }
+  return timingSafeEqual(left, right);
 }
 
 // ── Password Policy (OWASP A07) ─────────────────────────────────────────────
@@ -307,6 +391,11 @@ function csrfHeaderCheck() {
 
 module.exports = {
   RateLimiter,
+  isProduction,
+  requestContext,
+  parseAllowedOrigins,
+  createCorsOriginHandler,
+  warnOnInsecureConfig,
   securityHeaders,
   inputSanitizer,
   bodySizeLimit,
@@ -315,5 +404,6 @@ module.exports = {
   securityLog,
   AccountLockout,
   csrfHeaderCheck,
+  secretsEqual,
   PASSWORD_POLICY,
 };

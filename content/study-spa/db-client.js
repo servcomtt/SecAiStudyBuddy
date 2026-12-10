@@ -39,6 +39,13 @@
   function getUser()        { try { return JSON.parse(localStorage.getItem(USER_KEY) || 'null'); } catch { return null; } }
   function setUser(u)       { try { localStorage.setItem(USER_KEY, JSON.stringify(u)); } catch {} }
   function isLoggedIn()     { return !!getToken(); }
+  function _esc(str) {
+    return String(str ?? '')
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;');
+  }
 
   // ── Fetch wrapper ─────────────────────────────────────────────────────────
 
@@ -263,10 +270,12 @@
 
     if (isLoggedIn()) {
       const user = getUser();
+      const safeEmail = _esc(user?.email || '');
+      const safeName  = _esc(user?.display_name || user?.email || 'Signed in');
       container.innerHTML = `
         <span style="font-size:12px;color:var(--text-muted);max-width:120px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"
-              title="${user?.email || ''}">
-          👤 ${user?.display_name || user?.email || 'Signed in'}
+              title="${safeEmail}">
+          👤 ${safeName}
         </span>
         <button onclick="SbAuth.logout()"
           style="font-size:12px;padding:5px 10px;border-radius:6px;border:1.5px solid var(--border);
@@ -295,57 +304,80 @@
   window.SbUi = {
 
     openAuthModal(mode) {
+      const fieldStyle = 'width:100%;padding:10px 12px;border:1.5px solid var(--border,#e0e0e0);border-radius:8px;font-size:14px;margin-bottom:10px;box-sizing:border-box;background:var(--card-bg,#fff);color:var(--text,#202124)';
       let modal = document.getElementById('sb-auth-modal-backdrop');
+      const previouslyFocused = document.activeElement;
+      function closeAuthModal() {
+        document.body.style.overflow = '';
+        if (modal && modal.parentNode) modal.remove();
+        if (previouslyFocused && typeof previouslyFocused.focus === 'function') {
+          try { previouslyFocused.focus(); } catch { /* ignore */ }
+        }
+      }
       if (!modal) {
         modal = document.createElement('div');
         modal.id = 'sb-auth-modal-backdrop';
-        modal.style.cssText = `
-          position:fixed;inset:0;background:rgba(0,0,0,0.45);z-index:500;
-          display:flex;align-items:center;justify-content:center`;
-        modal.onclick = (e) => { if (e.target === modal) modal.remove(); };
+        modal.style.cssText = 'position:fixed;inset:0;background:rgba(0,0,0,0.45);z-index:500;display:flex;align-items:center;justify-content:center;padding:16px';
+        modal.addEventListener('click', (e) => { if (e.target === modal) closeAuthModal(); });
         document.body.appendChild(modal);
       }
       modal.innerHTML = '';
+      document.body.style.overflow = 'hidden';
       const isLogin = mode === 'login';
       const panel = document.createElement('div');
-      panel.style.cssText = `
-        background:#fff;border-radius:16px;padding:32px;width:360px;max-width:96vw;
-        box-shadow:0 24px 64px rgba(0,0,0,0.28);font-family:inherit`;
+      panel.setAttribute('role', 'dialog');
+      panel.setAttribute('aria-modal', 'true');
+      panel.setAttribute('aria-labelledby', 'sb-auth-title');
+      panel.style.cssText = 'background:var(--card-bg,#fff);color:var(--text,#202124);border-radius:16px;padding:32px;width:360px;max-width:96vw;max-height:90vh;overflow:auto;box-shadow:0 24px 64px rgba(0,0,0,0.28);font-family:inherit;position:relative';
       panel.innerHTML = `
-        <h3 style="margin:0 0 6px;font-size:18px">${isLogin ? '🔐 Sign In' : '📝 Create Account'}</h3>
-        <p style="margin:0 0 20px;font-size:13px;color:#5f6368">
+        <button type="button" id="sb-auth-close" aria-label="Close"
+          style="position:absolute;top:12px;right:12px;border:none;background:none;font-size:18px;cursor:pointer;color:var(--text-muted,#5f6368);line-height:1">✕</button>
+        <h3 id="sb-auth-title" style="margin:0 0 6px;font-size:18px">${isLogin ? 'Sign In' : 'Create Account'}</h3>
+        <p style="margin:0 0 20px;font-size:13px;color:var(--text-muted,#5f6368)">
           ${isLogin ? 'Sync your study progress across devices.' : 'Create a free account to save your progress.'}
         </p>
-        ${!isLogin ? `<input id="sb-auth-name" type="text" placeholder="Display name (optional)"
-          style="width:100%;padding:10px 12px;border:1.5px solid #e0e0e0;border-radius:8px;
-                 font-size:14px;margin-bottom:10px;box-sizing:border-box">` : ''}
-        <input id="sb-auth-email" type="email" placeholder="Email address" required
-          style="width:100%;padding:10px 12px;border:1.5px solid #e0e0e0;border-radius:8px;
-                 font-size:14px;margin-bottom:10px;box-sizing:border-box">
-        <input id="sb-auth-pass" type="password" placeholder="Password (min 8 characters)" required
-          style="width:100%;padding:10px 12px;border:1.5px solid #e0e0e0;border-radius:8px;
-                 font-size:14px;margin-bottom:4px;box-sizing:border-box">
-        <div id="sb-auth-error" style="color:#ea4335;font-size:12px;min-height:18px;margin-bottom:10px"></div>
-        <button id="sb-auth-submit"
-          style="width:100%;padding:11px;background:#1a73e8;color:#fff;border:none;
+        ${!isLogin ? `<label for="sb-auth-name" style="display:block;font-size:12px;font-weight:600;margin-bottom:4px">Display name</label>
+        <input id="sb-auth-name" type="text" autocomplete="nickname" placeholder="Optional"
+          style="${fieldStyle}">` : ''}
+        <label for="sb-auth-email" style="display:block;font-size:12px;font-weight:600;margin-bottom:4px">Email</label>
+        <input id="sb-auth-email" type="email" autocomplete="username" placeholder="you@example.com" required
+          style="${fieldStyle}">
+        <label for="sb-auth-pass" style="display:block;font-size:12px;font-weight:600;margin-bottom:4px">Password</label>
+        <input id="sb-auth-pass" type="password" autocomplete="${isLogin ? 'current-password' : 'new-password'}" placeholder="12+ chars, mixed case, digit, symbol" required
+          style="${fieldStyle}">
+        <div id="sb-auth-error" role="alert" style="color:#ea4335;font-size:12px;min-height:18px;margin-bottom:10px"></div>
+        <button id="sb-auth-submit" type="button"
+          style="width:100%;padding:11px;background:var(--primary,#1a73e8);color:#fff;border:none;
                  border-radius:8px;font-size:14px;font-weight:700;cursor:pointer;margin-bottom:12px">
           ${isLogin ? 'Sign In' : 'Create Account'}
         </button>
-        <p style="text-align:center;font-size:12px;color:#5f6368;margin:0">
+        <p style="text-align:center;font-size:12px;color:var(--text-muted,#5f6368);margin:0">
           ${isLogin
             ? `No account? <a href="#" onclick="SbUi.openAuthModal('register');return false"
-                style="color:#1a73e8;font-weight:600">Register free</a>`
+                style="color:var(--primary,#1a73e8);font-weight:600">Register free</a>`
             : `Have an account? <a href="#" onclick="SbUi.openAuthModal('login');return false"
-                style="color:#1a73e8;font-weight:600">Sign in</a>`}
+                style="color:var(--primary,#1a73e8);font-weight:600">Sign in</a>`}
         </p>`;
 
       modal.appendChild(panel);
-      document.getElementById('sb-auth-email').focus();
+      const emailField = document.getElementById('sb-auth-email');
+      if (emailField) emailField.focus();
 
-      // Keyboard submit
+      document.getElementById('sb-auth-close').onclick = closeAuthModal;
+
       panel.addEventListener('keydown', e => {
-        if (e.key === 'Escape') modal.remove();
-        if (e.key === 'Enter') document.getElementById('sb-auth-submit').click();
+        if (e.key === 'Escape') { e.preventDefault(); closeAuthModal(); return; }
+        if (e.key === 'Enter' && e.target && e.target.id !== 'sb-auth-submit') {
+          document.getElementById('sb-auth-submit').click();
+        }
+        if (e.key === 'Tab') {
+          const focusable = [...panel.querySelectorAll('button, [href], input, select, textarea')].filter(el => !el.disabled);
+          if (!focusable.length) return;
+          const first = focusable[0];
+          const last = focusable[focusable.length - 1];
+          if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+          else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+        }
       });
 
       document.getElementById('sb-auth-submit').onclick = async () => {
@@ -365,8 +397,14 @@
             ? await SbAuth.login(email, password)
             : await SbAuth.register(email, password, name || undefined);
           if (user) {
-            modal.remove();
+            closeAuthModal();
             if (typeof updateProgressUI === 'function') updateProgressUI();
+          } else {
+            errEl.textContent = isLogin
+              ? 'Sign in failed. Check your email and password.'
+              : 'Could not create the account. Try a different email.';
+            btn.textContent = isLogin ? 'Sign In' : 'Create Account';
+            btn.disabled = false;
           }
         } catch (err) {
           errEl.textContent = err.message || 'Something went wrong. Try again.';
@@ -580,18 +618,21 @@
   // ── Initialise on DOM ready ───────────────────────────────────────────────
 
   function init() {
-    // Patch SPA functions once they're defined
-    // (inline <script> comes after this file, so functions exist after DOMContentLoaded)
-    document.addEventListener('DOMContentLoaded', async () => {
+    // End-of-body load may miss DOMContentLoaded; run immediately when the document is ready.
+    const boot = async () => {
       renderAuthUI();
       patchSaveState();
       patchSaveSettings();
-
       if (isLoggedIn()) {
         await SbAuth.syncFromServer();
         await drainQueue();
       }
-    });
+    };
+    if (document.readyState === 'loading') {
+      document.addEventListener('DOMContentLoaded', boot);
+    } else {
+      boot();
+    }
   }
 
   init();

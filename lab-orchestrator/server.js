@@ -70,6 +70,10 @@ app.use(express.json({ limit: '1mb' }));
 
 const sessions = new Map();
 
+// Each live session holds a container worth LAB_MEMORY_BYTES of host RAM.
+// Without a ceiling, repeated /provision calls exhaust the host.
+const MAX_CONCURRENT_SESSIONS = parseInt(process.env.MAX_CONCURRENT_SESSIONS || '25', 10);
+
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
 function asyncHandler(fn) {
@@ -158,6 +162,11 @@ app.post('/provision', asyncHandler(async (req, res) => {
     }
   }
 
+  if (sessions.size >= MAX_CONCURRENT_SESSIONS) {
+    console.warn('[PROVISION] refused — at MAX_CONCURRENT_SESSIONS (' + MAX_CONCURRENT_SESSIONS + ').');
+    return res.status(503).json({ error: 'Lab capacity reached. Try again shortly.' });
+  }
+
   const image = LAB_IMAGES[lab_type] || LAB_IMAGES.default;
   const sessionId = uuidv4();
 
@@ -173,7 +182,13 @@ app.post('/provision', asyncHandler(async (req, res) => {
       ],
       ExposedPorts: { '8080/tcp': {} },
       HostConfig: {
-        PortBindings:    { '8080/tcp': [{ HostPort: '0' }] }, // ephemeral host port
+        // HostIp pins the published port to loopback. Without it Docker binds
+        // 0.0.0.0, publishing the lab runner - an unauthenticated arbitrary-code
+        // /exec API - to every host interface, bypassing this orchestrator entirely.
+        PortBindings:    { '8080/tcp': [{ HostIp: '127.0.0.1', HostPort: '0' }] }, // ephemeral loopback port
+        PidsLimit:       parseInt(process.env.LAB_PIDS_LIMIT || '256', 10), // fork-bomb ceiling
+        SecurityOpt:     ['no-new-privileges'],  // no setuid escalation inside the lab
+        CapDrop:         ['ALL'],                // lab code needs no Linux capabilities
         Memory:          parseInt(process.env.LAB_MEMORY_BYTES || String(256 * 1024 * 1024), 10),
         CpuPeriod:       100000,
         CpuQuota:        parseInt(process.env.LAB_CPU_QUOTA   || '50000', 10),

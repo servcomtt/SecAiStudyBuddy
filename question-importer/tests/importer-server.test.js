@@ -66,7 +66,10 @@ async function get(urlPath) {
 }
 
 // Multipart POST helper (builds a minimal multipart/form-data body manually)
-async function postMultipart(urlPath, fields, fileField, fileBuffer, filename, mimeType) {
+// authHeader defaults to the valid service key; pass null to omit it entirely,
+// or a string to send a specific value.
+async function postMultipart(urlPath, fields, fileField, fileBuffer, filename, mimeType,
+                             authHeader = `Bearer ${process.env.LMS_API_KEY}`) {
   return new Promise((resolve, reject) => {
     const boundary = `----TestBoundary${Date.now()}`;
     const CRLF = '\r\n';
@@ -101,6 +104,7 @@ async function postMultipart(urlPath, fields, fileField, fileBuffer, filename, m
       headers : {
         'Content-Type'  : `multipart/form-data; boundary=${boundary}`,
         'Content-Length': body.length,
+        ...(authHeader === null ? {} : { Authorization: authHeader }),
       },
     };
 
@@ -130,6 +134,47 @@ describe('GET /health', () => {
 });
 
 
+describe('POST /parse — service authentication', () => {
+  const pdf = Buffer.from('%PDF-1.4 test');
+
+  test('rejects request with no Authorization header', async () => {
+    const r = await postMultipart(
+      '/parse', { job_id: 'auth-none' }, 'file', pdf, 'q.pdf', 'application/pdf', null
+    );
+    assert.equal(r.status, 401);
+  });
+
+  test('rejects request with wrong service key', async () => {
+    const r = await postMultipart(
+      '/parse', { job_id: 'auth-bad' }, 'file', pdf, 'q.pdf', 'application/pdf', 'Bearer wrong-key'
+    );
+    assert.equal(r.status, 401);
+  });
+
+  // The Bearer prefix is stripped when present but not required, so a bare key
+  // is accepted. Same leniency as the LMS side of the handshake; pinned here so
+  // a change to either end is deliberate rather than accidental.
+  test('accepts a bare key with no Bearer prefix', async () => {
+    const r = await postMultipart(
+      '/parse', { job_id: 'auth-bare' }, 'file', pdf, 'q.pdf', 'application/pdf',
+      process.env.LMS_API_KEY
+    );
+    assert.notEqual(r.status, 401);
+  });
+
+  test('accepts the valid service key', async () => {
+    const r = await postMultipart(
+      '/parse', { job_id: 'auth-ok' }, 'file', pdf, 'q.pdf', 'application/pdf'
+    );
+    assert.notEqual(r.status, 401);
+  });
+
+  test('does not guard the health probe', async () => {
+    const r = await get('/health');
+    assert.equal(r.status, 200);
+  });
+});
+
 describe('POST /parse — validation', () => {
   test('rejects request with no file', async () => {
     return new Promise((resolve, reject) => {
@@ -143,6 +188,7 @@ describe('POST /parse — validation', () => {
         headers : {
           'Content-Type'  : 'application/x-www-form-urlencoded',
           'Content-Length': Buffer.byteLength(bodyStr),
+          Authorization   : `Bearer ${process.env.LMS_API_KEY}`,
         },
       }, res => {
         res.resume();

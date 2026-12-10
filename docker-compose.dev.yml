@@ -1,0 +1,84 @@
+##############################################################################
+# Study Buddy — local testing & preview stack
+# ---------------------------------------------------------------------------
+# One container: the Express API + study-spa, served at http://localhost:3001
+#
+#   docker compose -f docker-compose.dev.yml up --build     # start (first run)
+#   docker compose -f docker-compose.dev.yml up -d          # background
+#   docker compose -f docker-compose.dev.yml logs -f        # tail logs
+#   docker compose -f docker-compose.dev.yml down           # stop
+#   docker compose -f docker-compose.dev.yml down -v        # stop + wipe the DB
+#
+# Run the test suite inside the container (correct native ABI, unlike the host):
+#   docker compose -f docker-compose.dev.yml run --rm lms npm test
+#
+# Deliberately excludes lab-orchestrator and question-importer: the orchestrator
+# needs the Docker socket and the importer's image compiles canvas + tesseract
+# (several minutes). Use the full docker-compose.yml when you need those.
+##############################################################################
+
+name: studybuddy-dev
+
+volumes:
+  lms-dev-data:
+  lms-dev-uploads:
+
+services:
+
+  lms:
+    build:
+      context: .
+      dockerfile: Dockerfile.lms
+      target: dev
+    image: studybuddy-lms:dev
+    container_name: studybuddy-lms-dev
+    restart: unless-stopped
+    ports:
+      - "${LMS_PORT:-3001}:3001"
+    environment:
+      NODE_ENV:      development
+      PORT:          3001
+      # Dev-only defaults. The full stack (docker-compose.yml) reads real
+      # secrets from .env — nothing here is meant to leave your machine.
+      JWT_SECRET:    ${JWT_SECRET:-dev-secret-local-preview-only}
+      WEBHOOK_SECRET: ${WEBHOOK_SECRET:-dev-webhook-secret-local-preview-only}
+      LMS_API_KEY:   ${LMS_API_KEY:-dev-lms-api-key-local-preview-only}
+      # The SPA is served by this same origin, so CORS must allow it.
+      CORS_ORIGIN:   ${CORS_ORIGIN:-http://localhost:3001}
+      CERT_PREFIX:   ${CERT_PREFIX:-SB}
+      DATABASE_URL:  ${DATABASE_URL:-}
+      DB_PATH:       /app/data/studybuddy.db
+      QIMPORT_DIR:   /app/uploads/question-imports
+      # 127.0.0.1 inside a container is the container itself, so Ollama running
+      # on the host is reached through host.docker.internal.
+      OLLAMA_BASE_URL: ${OLLAMA_BASE_URL:-http://host.docker.internal:11434}
+    extra_hosts:
+      # Required on Linux hosts; harmless on Docker Desktop where it is built in.
+      - "host.docker.internal:host-gateway"
+    volumes:
+      # Live reload: source is mounted read-only, path by path. Mounting the
+      # whole repo would shadow /app/node_modules with the host's copy, whose
+      # better-sqlite3 binary is built for the host's Node ABI, not the image's.
+      - ./server.js:/app/server.js:ro
+      - ./middleware:/app/middleware:ro
+      - ./content:/app/content:ro
+      - ./scripts:/app/scripts:ro
+      - ./tests:/app/tests:ro
+      # Source trees the test suite reads directly (not needed to serve the
+      # app, but `npm test` fails with ENOENT/MODULE_NOT_FOUND without them).
+      - ./webapp/app:/app/webapp/app:ro
+      - ./question-importer/parsers:/app/question-importer/parsers:ro
+      # Schema files are read from the repo, so edits to schema.sqlite.sql take
+      # effect on the next boot instead of being frozen inside a volume.
+      - ./db:/app/db:ro
+      # The SQLite file itself lives in a separate named volume, so `down` keeps
+      # your data and `down -v` resets it. Schema bootstraps on first boot.
+      - lms-dev-data:/app/data
+      - lms-dev-uploads:/app/uploads/question-imports
+    healthcheck:
+      test: ["CMD", "node", "-e",
+             "require('http').get('http://127.0.0.1:3001/health',r=>process.exit(r.statusCode===200?0:1)).on('error',()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 15s

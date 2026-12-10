@@ -28,6 +28,9 @@ const { parsePdf }          = require('./parsers/pdf-parser');
 const { parseDocx }         = require('./parsers/docx-parser');
 const { detectQuestions }   = require('./parsers/question-detector');
 
+// Timing-safe comparison for the shared service key.
+const { secretsEqual } = require('../middleware/security');
+
 // ── Config ────────────────────────────────────────────────────────────────────
 
 const PORT        = parseInt(process.env.IMPORTER_PORT || '3003', 10);
@@ -36,6 +39,7 @@ const LMS_API_KEY = process.env.LMS_API_KEY || '';
 const UPLOAD_DIR  = process.env.UPLOAD_DIR  || '/tmp/qimport-uploads';
 const RESULTS_DIR = process.env.RESULTS_DIR || '/tmp/qimport-results';
 const MAX_FILE_MB = parseInt(process.env.MAX_FILE_MB || '50', 10);
+const CORS_ORIGIN = process.env.CORS_ORIGIN || 'http://localhost:3000';
 
 fs.mkdirSync(UPLOAD_DIR,  { recursive: true });
 fs.mkdirSync(RESULTS_DIR, { recursive: true });
@@ -77,7 +81,15 @@ const upload = multer({
 // ── Express app ───────────────────────────────────────────────────────────────
 
 const app = express();
-app.use(cors());
+// Restricted to the configured origin. A wildcard here let any web page in
+// the user's browser drive this service directly.
+app.use(cors({
+  origin: CORS_ORIGIN,
+  credentials: true,
+  methods: ['GET', 'POST', 'OPTIONS'],
+  allowedHeaders: ['Content-Type', 'Authorization', 'X-Requested-With'],
+  maxAge: 600,
+}));
 app.use(express.json());
 
 // ── Liveness probe ────────────────────────────────────────────────────────────
@@ -92,17 +104,51 @@ app.get('/health', (_req, res) => res.json({ status: 'ok', service: 'question-im
 //   parsing_mode  — 'auto' | 'multiple_choice' | 'multi_select' | 'true_false' | 'mixed'
 //   callback_url  — optional override for LMS callback (defaults to LMS_URL)
 
-app.post('/parse', upload.single('file'), async (req, res) => {
+// ── Service-to-service auth ───────────────────────────────────────────────────
+//
+// Mirrors the LMS side of the handshake, which guards
+// /api/admin/question-imports/:id/results with the same shared secret.
+// Runs before multer so an unauthenticated caller cannot write a 50 MB upload
+// to disk before being rejected. Fails closed: with no key configured the
+// endpoint is disabled rather than left open to anyone who can reach the port.
+function serviceAuthRequired(req, res, next) {
+  if (!LMS_API_KEY) {
+    console.warn('[importer] /parse rejected — LMS_API_KEY is not configured.');
+    return res.status(503).json({ error: 'Question importer is not configured.' });
+  }
+  const incoming = (req.headers.authorization || '').replace(/^Bearer\s+/i, '');
+  if (!secretsEqual(incoming, LMS_API_KEY)) {
+    console.warn('[importer] /parse rejected — invalid service API key.');
+    return res.status(401).json({ error: 'Invalid service API key.' });
+  }
+  return next();
+}
+
+// job_id is interpolated into a filesystem path (RESULTS_DIR/<job_id>), so it is
+// restricted to a flat identifier: no separators, no dot segments, no traversal.
+const JOB_ID_RE = /^[A-Za-z0-9_-]{1,64}$/;
+app.post('/parse', serviceAuthRequired, upload.single('file'), async (req, res) => {
   if (!req.file) {
     return res.status(400).json({ error: 'No file uploaded.' });
   }
 
   const jobId       = req.body.job_id;
   const parsingMode = req.body.parsing_mode || 'auto';
-  const callbackUrl = (req.body.callback_url || LMS_URL).replace(/\/$/, '');
+  // Always the configured LMS. Honouring a request-supplied callback_url sent
+  // the Authorization: Bearer <LMS_API_KEY> header to an arbitrary host.
+  const callbackUrl = LMS_URL;
 
   if (!jobId) {
     return res.status(400).json({ error: 'job_id is required.' });
+  }
+
+  if (!JOB_ID_RE.test(jobId)) {
+    return res.status(400).json({ error: 'job_id must contain only letters, digits, hyphen or underscore.' });
+  }
+
+  if (req.body.callback_url) {
+    console.warn('[importer] callback_url override rejected.');
+    return res.status(400).json({ error: 'callback_url overrides are not allowed.' });
   }
 
   // Respond immediately — processing is async
@@ -258,8 +304,15 @@ app.use((err, _req, res, _next) => {
   if (err.code === 'LIMIT_FILE_SIZE') {
     return res.status(413).json({ error: `File too large. Maximum is ${MAX_FILE_MB} MB.` });
   }
+  if (typeof err.message === 'string' && err.message.startsWith('Unsupported file type:')) {
+    return res.status(400).json({ error: 'Unsupported file type.' });
+  }
   console.error('[importer] Unhandled error:', err.message);
-  res.status(500).json({ error: err.message || 'Internal server error.' });
+  // Only a deliberate client-facing status carries its message outward; a 500
+  // must not hand the caller the internal failure reason.
+  res.status(err.status || 500).json({
+    error: (err.status && err.status < 500) ? err.message : 'Internal server error.',
+  });
 });
 
 // ── Start ─────────────────────────────────────────────────────────────────────
